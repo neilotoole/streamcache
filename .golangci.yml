@@ -59,7 +59,7 @@ linters:
     exhaustive:
       check:
         - switch
-        - map
+        - mapliteral
     funlen:
       lines: 150
       statements: 100
@@ -391,7 +391,9 @@ formatters:
   settings:
     gofumpt:
       module-path: github.com/neilotoole/streamcache
-      extra-rules: true
+      extra:
+        group-params: true
+        clothe-returns: true
   exclusions:
     generated: lax
     paths:

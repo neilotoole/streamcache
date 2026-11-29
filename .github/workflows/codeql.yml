@@ -30,7 +30,8 @@ jobs:
       - name: Set up Go
         uses: actions/setup-go@v7
         with:
-          go-version-file: go.mod
+          # `stable`, not go.mod: see the comment in go.yml.
+          go-version: stable
 
       - name: Autobuild
         uses: github/codeql-action/autobuild@v4
