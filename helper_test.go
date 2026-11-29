@@ -202,7 +202,7 @@ func assertTake[C any](tb testing.TB, c <-chan C, msgAndArgs ...any) bool {
 	}
 }
 
-// totalTimeout is used by requireTotal and requireNoTotal.
+// totalTimeout is how long requireNoTotal waits to confirm that s.Total blocks.
 const totalTimeout = time.Millisecond * 100
 
 // requireNoTotal requires that s.Total blocks.

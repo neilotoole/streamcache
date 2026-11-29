@@ -153,9 +153,10 @@ To run the benchmarks and summarize them:
 go test -bench . -benchmem -run='^$' -count=10 | benchstat -
 ```
 
-`BenchmarkSlowSource` is the one to watch for locking changes: its source
-blocks on every read, so readers queue for the source lock or catch up from
-the cache while another reader waits on the source.
+`BenchmarkSlowSource` reads from a source that blocks on every read, so
+readers contend for the source lock and catch up from the cache while another
+reader waits on the source. It measures end-to-end throughput under that
+contention, not the fairness of the lock.
 
 CI runs the benchmarks on every push to `master` and charts them at
 [neilotoole.github.io/streamcache/dev/bench](https://neilotoole.github.io/streamcache/dev/bench/).
@@ -178,9 +179,11 @@ single runner, with the difference reported by `benchstat`.
 #### Changed
 
 - Upgraded [`fifomu`](https://github.com/neilotoole/fifomu) from v0.2.0 to
-  [v0.3.0](https://github.com/neilotoole/fifomu/releases/tag/v0.3.0), which
-  makes the source-read lock strictly FIFO: a reader can no longer take the
-  lock ahead of a reader already waiting for it. The API is unchanged.
+  [v0.3.0](https://github.com/neilotoole/fifomu/releases/tag/v0.3.0). The
+  source-read lock was already FIFO for readers waiting in its queue; v0.3.0
+  fixes a reader's place in line as soon as it asks for the lock, rather than
+  when it joins the queue, so another reader can no longer get ahead of it in
+  that brief window. The API is unchanged.
 
 ### v0.4.0 - 2026-05-25
 

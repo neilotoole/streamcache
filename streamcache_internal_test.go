@@ -29,16 +29,34 @@ func TestReadFinal_OffsetBeyondSize_Panics(t *testing.T) {
 
 // TestRemoveElement covers removeElement, including the case where v isn't
 // in the slice, which Stream never hits: it only removes Readers it holds.
+// Elements are compared by identity: require.Equal would compare what the
+// pointers point to, and so couldn't tell which element was removed.
 func TestRemoveElement(t *testing.T) {
 	t.Parallel()
 
 	a, b, c := new(int), new(int), new(int)
 
-	got := removeElement([]*int{a, b, c}, b)
-	require.Equal(t, []*int{a, c}, got)
+	requireSameElements := func(t *testing.T, want, got []*int) {
+		t.Helper()
+		require.Len(t, got, len(want))
+		for i := range want {
+			require.Same(t, want[i], got[i], "element %d", i)
+		}
+	}
+
+	backing := []*int{a, b, c}
+	got := removeElement(backing, b)
+	requireSameElements(t, []*int{a, c}, got)
+	require.Nil(t, backing[2], "vacated element must be cleared, so it isn't kept reachable")
+
+	got = removeElement([]*int{a, b, c}, a)
+	requireSameElements(t, []*int{b, c}, got)
+
+	got = removeElement([]*int{a, b, c}, c)
+	requireSameElements(t, []*int{a, b}, got)
 
 	got = removeElement([]*int{a, c}, b)
-	require.Equal(t, []*int{a, c}, got, "v not present: slice unchanged")
+	requireSameElements(t, []*int{a, c}, got)
 
 	got = removeElement([]*int{}, a)
 	require.Empty(t, got)
