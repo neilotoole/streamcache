@@ -4,6 +4,7 @@
 [![License](https://img.shields.io/badge/License-MIT-blue.svg)](https://github.com/neilotoole/streamcache/blob/master/LICENSE)
 ![Workflow](https://github.com/neilotoole/streamcache/actions/workflows/go.yml/badge.svg)
 [![codecov](https://codecov.io/gh/neilotoole/streamcache/graph/badge.svg)](https://codecov.io/gh/neilotoole/streamcache)
+[![Benchmarks](https://img.shields.io/badge/benchmarks-trend-blue)](https://neilotoole.github.io/streamcache/dev/bench/)
 
 
 Package [`streamcache`](https://pkg.go.dev/github.com/neilotoole/streamcache)
@@ -143,6 +144,24 @@ use the cache.
   ![streamcache_typedetect.png](examples/typedetect/streamcache_typedetect.png)
 - [`multicase`](./examples/multicase): transform each line of input to upper, lower, and title case.
   ![streamcache_multicase.png](examples/multicase/streamcache_multicase.png)
+
+## Benchmarks
+
+To run the benchmarks and summarize them:
+
+```shell
+go test -bench . -benchmem -run='^$' -count=10 | benchstat -
+```
+
+`BenchmarkSlowSource` is the one to watch for locking changes: its source
+blocks on every read, so readers queue for the source lock or catch up from
+the cache while another reader waits on the source.
+
+CI runs the benchmarks on every push to `master` and charts them at
+[neilotoole.github.io/streamcache/dev/bench](https://neilotoole.github.io/streamcache/dev/bench/).
+Those numbers come from shared runners, so read them as a trend, not as
+absolute performance. Pull requests are benchmarked base against head on a
+single runner, with the difference reported by `benchstat`.
 
 ## Related work
 
