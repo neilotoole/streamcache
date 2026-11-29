@@ -377,6 +377,15 @@ linters:
           - noctx
           - wrapcheck
         path: _test\.go
+      # The examples skip error checks on purpose (see their
+      # //nolint:errcheck). This is a config rule rather than a nolint
+      # directive because golangci-lint v2.15.0 builds disagree about
+      # these calls: the release binary's revive doesn't flag them, so
+      # nolintlint would report a revive directive as unused.
+      - linters:
+          - revive
+        path: ^examples/
+        text: unhandled-error
     paths:
       - internal/chanmu/stdlib_test.go
       - third_party$
