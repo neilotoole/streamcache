@@ -1,281 +1,655 @@
-<!DOCTYPE html>
-<html>
-  <head>
-    <meta charset="utf-8" />
-    <meta name="viewport" content="width=device-width, minimum-scale=1.0, initial-scale=1, user-scalable=yes" />
-    <style>
-      html {
-        font-family: BlinkMacSystemFont,-apple-system,"Segoe UI",Roboto,Oxygen,Ubuntu,Cantarell,"Fira Sans","Droid Sans","Helvetica Neue",Helvetica,Arial,sans-serif;
-        -webkit-font-smoothing: antialiased;
-        background-color: #fff;
-        font-size: 16px;
-      }
-      body {
-        color: #4a4a4a;
-        margin: 8px;
-        font-size: 1em;
-        font-weight: 400;
-      }
-      header {
-        margin-bottom: 8px;
-        display: flex;
-        flex-direction: column;
-      }
-      main {
-        width: 100%;
-        display: flex;
-        flex-direction: column;
-      }
-      a {
-        color: #3273dc;
-        cursor: pointer;
-        text-decoration: none;
-      }
-      a:hover {
-        color: #000;
-      }
-      button {
-        color: #fff;
-        background-color: #3298dc;
-        border-color: transparent;
-        cursor: pointer;
-        text-align: center;
-      }
-      button:hover {
-        background-color: #2793da;
-        flex: none;
-      }
-      .spacer {
-        flex: auto;
-      }
-      .small {
-        font-size: 0.75rem;
-      }
-      footer {
-        margin-top: 16px;
-        display: flex;
-        align-items: center;
-      }
-      .header-label {
-        margin-right: 4px;
-      }
-      .benchmark-set {
-        margin: 8px 0;
-        width: 100%;
-        display: flex;
-        flex-direction: column;
-      }
-      .benchmark-title {
-        font-size: 3rem;
-        font-weight: 600;
-        word-break: break-word;
-        text-align: center;
-      }
-      .benchmark-graphs {
-        display: flex;
-        flex-direction: row;
-        justify-content: space-around;
-        align-items: center;
-        flex-wrap: wrap;
-        width: 100%;
-      }
-      .benchmark-chart {
-        max-width: 1000px;
-      }
-    </style>
-    <title>Benchmarks</title>
-  </head>
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Benchmarks</title>
+<!--
+  Benchmark trend page for data written by benchmark-action/github-action-benchmark.
+  The action only creates its default index.html when none exists, so this file
+  is kept as-is: it reads the window.BENCHMARK_DATA that the action writes to
+  data.js, next to this file. Self-contained: no external scripts or fonts.
+-->
+<style>
+  :root {
+    color-scheme: light;
+    --page: #f9f9f9;
+    --surface: #ffffff;
+    --ink: #191919;
+    --ink-2: #666666;
+    --grid: #e7e7e7;
+    --axis: #c2c2c2;
+    --border: rgba(11, 11, 11, 0.10);
+    --series: #257de0;
+    --series-wash: rgba(37, 125, 224, 0.10);
+    --link: #1b64be;
+    --hover: rgba(11, 11, 11, 0.04);
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      color-scheme: dark;
+      --page: #0b0b0b;
+      --surface: #191919;
+      --ink: #efefef;
+      --ink-2: #9c9c9c;
+      --grid: #303030;
+      --axis: #474747;
+      --border: rgba(255, 255, 255, 0.10);
+      --series: #338ced;
+      --series-wash: rgba(51, 140, 237, 0.12);
+      --link: #6aabf1;
+      --hover: rgba(255, 255, 255, 0.05);
+    }
+  }
+  * { box-sizing: border-box; }
+  html { scroll-padding-top: 16px; }
+  body {
+    margin: 0;
+    background: var(--page);
+    color: var(--ink);
+    font: 14px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  }
+  a { color: var(--link); }
+  .wrap {
+    max-width: 1280px;
+    margin: 0 auto;
+    padding: 24px 20px 64px;
+    display: grid;
+    grid-template-columns: 220px minmax(0, 1fr);
+    gap: 32px;
+  }
+  header { grid-column: 1 / -1; }
+  h1 { font-size: 22px; margin: 0 0 4px; font-weight: 600; }
+  .sub { color: var(--ink-2); margin: 0; max-width: 70ch; }
+  .meta { color: var(--ink-2); margin: 8px 0 0; font-size: 13px; }
+  .controls {
+    display: flex; flex-wrap: wrap; gap: 12px; align-items: center;
+    margin-top: 16px;
+  }
+  .controls label { color: var(--ink-2); font-size: 13px; display: flex; gap: 6px; align-items: center; }
+  .controls input, .controls select, .controls button {
+    font: inherit; color: var(--ink); background: var(--surface);
+    border: 1px solid var(--border); border-radius: 6px; padding: 5px 8px;
+  }
+  .controls input { width: 220px; }
+  .controls button { cursor: pointer; }
+  nav {
+    position: sticky; top: 16px; align-self: start;
+    max-height: calc(100vh - 32px); overflow: auto;
+    font-size: 13px;
+  }
+  nav h2 { font-size: 12px; text-transform: uppercase; letter-spacing: 0.04em; color: var(--ink-2); margin: 0 0 8px; font-weight: 600; }
+  nav ul { list-style: none; margin: 0; padding: 0; }
+  nav > ul > li { margin-bottom: 10px; }
+  nav a { text-decoration: none; color: var(--ink); }
+  nav a:hover { text-decoration: underline; }
+  nav ul ul { margin: 2px 0 0 10px; }
+  nav ul ul a { color: var(--ink-2); }
+  nav .count { color: var(--ink-2); }
+  main { min-width: 0; }
+  section.family { margin-bottom: 36px; }
+  section.family > h2 { font-size: 18px; margin: 0 0 12px; font-weight: 600; }
+  article.bench {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    padding: 14px 16px 10px;
+    margin-bottom: 14px;
+  }
+  article.bench h3 { font-size: 14px; margin: 0; font-weight: 600; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
+  .latest { color: var(--ink-2); font-size: 13px; margin: 2px 0 10px; }
+  .latest b { color: var(--ink); font-weight: 600; font-variant-numeric: tabular-nums; }
+  .charts { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 16px; }
+  .chart { position: relative; outline: none; border-radius: 6px; }
+  .chart:focus-visible { box-shadow: 0 0 0 2px var(--series); }
+  .chart .title { font-size: 12px; color: var(--ink-2); margin: 0 0 2px; }
+  .chart svg { display: block; width: 100%; height: 150px; overflow: visible; cursor: pointer; }
+  .chart svg text { fill: var(--ink-2); font-size: 11px; font-variant-numeric: tabular-nums; }
+  details { margin-top: 8px; font-size: 13px; }
+  summary { cursor: pointer; color: var(--ink-2); }
+  table { border-collapse: collapse; margin-top: 6px; width: 100%; font-variant-numeric: tabular-nums; }
+  th, td { text-align: right; padding: 3px 8px; border-bottom: 1px solid var(--grid); white-space: nowrap; }
+  th:first-child, td:first-child, th:nth-child(2), td:nth-child(2) { text-align: left; }
+  th { color: var(--ink-2); font-weight: 600; }
+  .tip {
+    position: fixed; z-index: 10; pointer-events: none;
+    background: var(--surface); color: var(--ink);
+    border: 1px solid var(--border); border-radius: 8px;
+    box-shadow: 0 4px 16px rgba(0, 0, 0, 0.15);
+    padding: 8px 10px; font-size: 12px; max-width: 320px;
+  }
+  .tip .v { font-size: 15px; font-weight: 600; font-variant-numeric: tabular-nums; }
+  .tip .k { display: inline-block; width: 12px; height: 2px; background: var(--series); vertical-align: middle; margin-right: 6px; }
+  .tip .l { color: var(--ink-2); }
+  .tip .msg { margin-top: 4px; }
+  .tip .hint { color: var(--ink-2); margin-top: 4px; }
+  .empty { color: var(--ink-2); }
+  @media (max-width: 800px) {
+    .wrap { grid-template-columns: minmax(0, 1fr); }
+    nav { position: static; max-height: none; }
+  }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <h1 id="title">Benchmarks</h1>
+    <p class="sub">Results from CI, one point per push to the default branch. Shared runners
+      differ in CPU model from run to run, so read these as trends, not absolute numbers.
+      Click a point to open its commit.</p>
+    <p class="meta" id="meta"></p>
+    <div class="controls">
+      <label>Filter <input id="filter" type="search" placeholder="Benchmark name" autocomplete="off"></label>
+      <label>Runs
+        <select id="range">
+          <option value="0">All</option>
+          <option value="100">Last 100</option>
+          <option value="30">Last 30</option>
+          <option value="10">Last 10</option>
+        </select>
+      </label>
+      <button id="download" type="button">Download data (JSON)</button>
+    </div>
+  </header>
+  <nav aria-label="Benchmarks"><h2>Contents</h2><ul id="toc"></ul></nav>
+  <main id="main"></main>
+</div>
+<div class="tip" id="tip" hidden></div>
+<script src="data.js"></script>
+<script>
+(function () {
+  'use strict';
 
-  <body>
-    <header id="header">
-      <div class="header-item">
-        <strong class="header-label">Last Update:</strong>
-        <span id="last-update"></span>
-      </div>
-      <div class="header-item">
-        <strong class="header-label">Repository:</strong>
-        <a id="repository-link" rel="noopener"></a>
-      </div>
-    </header>
-    <main id="main"></main>
-    <footer>
-      <button id="dl-button">Download data as JSON</button>
-      <div class="spacer"></div>
-      <div class="small">Powered by <a rel="noopener" href="https://github.com/marketplace/actions/continuous-benchmark">github-action-benchmark</a></div>
-    </footer>
+  const METRIC_ORDER = ['ns/op', 'B/op', 'allocs/op'];
+  const METRIC_LABEL = { 'ns/op': 'Time per op', 'B/op': 'Bytes per op', 'allocs/op': 'Allocations per op' };
+  const SVG_NS = 'http://www.w3.org/2000/svg';
+  const H = 150, M = { top: 8, right: 12, bottom: 22, left: 52 };
 
-    <script src="https://cdn.jsdelivr.net/npm/chart.js@2.9.2/dist/Chart.min.js"></script>
-    <script src="data.js"></script>
-    <script id="main-script">
-      'use strict';
-      (function() {
-        // Colors from https://github.com/github/linguist/blob/master/lib/linguist/languages.yml
-        const toolColors = {
-          cargo: '#dea584',
-          go: '#00add8',
-          benchmarkjs: '#f1e05a',
-          benchmarkluau: '#000080',
-          pytest: '#3572a5',
-          googlecpp: '#f34b7d',
-          catch2: '#f34b7d',
-          julia: '#a270ba',
-          jmh: '#b07219',
-          benchmarkdotnet: '#178600',
-          customBiggerIsBetter: '#38ff38',
-          customSmallerIsBetter: '#ff3838',
-          _: '#333333'
+  const data = window.BENCHMARK_DATA;
+  const mainEl = document.getElementById('main');
+  const tocEl = document.getElementById('toc');
+  const tip = document.getElementById('tip');
+  const state = { filter: '', range: 0 };
+
+  if (!data || !data.entries || Object.keys(data.entries).length === 0) {
+    mainEl.appendChild(el('p', 'empty', 'No benchmark data yet.'));
+    return;
+  }
+
+  const repoName = (data.repoUrl || '').split('/').filter(Boolean).pop() || '';
+  const title = repoName ? repoName + ' benchmarks' : 'Benchmarks';
+  document.title = title;
+  document.getElementById('title').textContent = title;
+
+  const groups = Object.keys(data.entries).map(function (g) { return parseGroup(g, data.entries[g]); });
+  const firstFamily = groups.length && groups[0].families.length ? groups[0].families[0].name : '';
+  if (firstFamily) document.getElementById('filter').placeholder = 'e.g. ' + firstFamily;
+
+  const meta = document.getElementById('meta');
+  const runs = groups.reduce(function (n, g) { return Math.max(n, g.runs.length); }, 0);
+  meta.textContent = runs + (runs === 1 ? ' run' : ' runs') +
+    (data.lastUpdate ? ' · last updated ' + fmtDate(data.lastUpdate, true) : '') + ' · ';
+  if (data.repoUrl) {
+    const a = el('a', null, 'repository');
+    a.href = data.repoUrl;
+    meta.appendChild(a);
+  }
+
+  document.getElementById('filter').addEventListener('input', function (e) {
+    state.filter = e.target.value.trim().toLowerCase();
+    render();
+  });
+  document.getElementById('range').addEventListener('change', function (e) {
+    state.range = parseInt(e.target.value, 10) || 0;
+    render();
+  });
+  document.getElementById('download').addEventListener('click', function () {
+    const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' });
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = 'benchmark_data.json';
+    a.click();
+    URL.revokeObjectURL(a.href);
+  });
+
+  let resizeTimer = null;
+  let lastWidth = window.innerWidth;
+  window.addEventListener('resize', function () {
+    if (window.innerWidth === lastWidth) return;
+    lastWidth = window.innerWidth;
+    clearTimeout(resizeTimer);
+    resizeTimer = setTimeout(render, 150);
+  });
+
+  render();
+  if (location.hash) {
+    const target = document.getElementById(decodeURIComponent(location.hash.slice(1)));
+    if (target) target.scrollIntoView();
+  }
+
+  // parseGroup turns one entry group (an array of runs, oldest first) into
+  // families of benchmarks, each with one series per metric. The action stores
+  // a Go result with several metrics both as "<name> - <unit>" entries and as a
+  // combined "<name>" entry whose unit is the whole remainder of the result
+  // line; the combined entry duplicates the first metric, so it's skipped.
+  function parseGroup(name, runs) {
+    const families = new Map();
+    runs.forEach(function (run, runIdx) {
+      (run.benches || []).forEach(function (b) {
+        let base = b.name, metric = b.unit;
+        const sep = b.name.lastIndexOf(' - ');
+        if (sep > 0) {
+          base = b.name.slice(0, sep);
+          metric = b.name.slice(sep + 3);
+        } else if (/\s/.test(b.unit)) {
+          return; // combined entry
+        }
+        const display = base.replace(/^Benchmark/, '');
+        const slash = display.indexOf('/');
+        const famName = slash < 0 ? display : display.slice(0, slash);
+        if (!families.has(famName)) families.set(famName, new Map());
+        const benches = families.get(famName);
+        if (!benches.has(display)) benches.set(display, new Map());
+        const metrics = benches.get(display);
+        if (!metrics.has(metric)) metrics.set(metric, []);
+        metrics.get(metric).push({ i: runIdx, v: b.value, extra: b.extra || '' });
+      });
+    });
+    return {
+      name: name,
+      runs: runs,
+      families: Array.from(families, function (f) {
+        return {
+          name: f[0],
+          benches: Array.from(f[1], function (b) {
+            const metrics = Array.from(b[1], function (m) { return { unit: m[0], points: m[1] }; });
+            metrics.sort(function (x, y) { return metricRank(x.unit) - metricRank(y.unit); });
+            return { name: b[0], id: slug(name + '-' + b[0]), metrics: metrics };
+          })
         };
+      })
+    };
+  }
 
-        function init() {
-          function collectBenchesPerTestCase(entries) {
-            const map = new Map();
-            for (const entry of entries) {
-              const {commit, date, tool, benches} = entry;
-              for (const bench of benches) {
-                const result = { commit, date, tool, bench };
-                const arr = map.get(bench.name);
-                if (arr === undefined) {
-                  map.set(bench.name, [result]);
-                } else {
-                  arr.push(result);
-                }
-              }
-            }
-            return map;
-          }
+  function metricRank(unit) {
+    const i = METRIC_ORDER.indexOf(unit);
+    return i < 0 ? METRIC_ORDER.length : i;
+  }
 
-          const data = window.BENCHMARK_DATA;
+  function render() {
+    hideTip();
+    mainEl.textContent = '';
+    tocEl.textContent = '';
+    let shown = 0;
+    groups.forEach(function (g) {
+      const lo = state.range > 0 ? Math.max(0, g.runs.length - state.range) : 0;
+      const hi = g.runs.length - 1;
+      if (groups.length > 1) mainEl.appendChild(el('h2', null, g.name));
+      g.families.forEach(function (fam) {
+        const benches = fam.benches.filter(function (b) {
+          return !state.filter || b.name.toLowerCase().indexOf(state.filter) >= 0;
+        });
+        if (benches.length === 0) return;
+        shown += benches.length;
+        const famId = slug(g.name + '-' + fam.name);
+        const section = el('section', 'family');
+        const h2 = el('h2', null, fam.name);
+        h2.id = famId;
+        section.appendChild(h2);
 
-          // Render header
-          document.getElementById('last-update').textContent = new Date(data.lastUpdate).toString();
-          const repoLink = document.getElementById('repository-link');
-          repoLink.href = data.repoUrl;
-          repoLink.textContent = data.repoUrl;
-
-          // Render footer
-          document.getElementById('dl-button').onclick = () => {
-            const dataUrl = 'data:,' + JSON.stringify(data, null, 2);
-            const a = document.createElement('a');
-            a.href = dataUrl;
-            a.download = 'benchmark_data.json';
-            a.click();
-          };
-
-          // Prepare data points for charts
-          return Object.keys(data.entries).map(name => ({
-            name,
-            dataSet: collectBenchesPerTestCase(data.entries[name]),
-          }));
+        const li = el('li');
+        const a = el('a', null, fam.name);
+        a.href = '#' + famId;
+        li.appendChild(a);
+        if (benches.length > 1 || benches[0].name !== fam.name) {
+          li.appendChild(el('span', 'count', ' (' + benches.length + ')'));
+          const sub = el('ul');
+          benches.forEach(function (b) {
+            const sli = el('li');
+            const sa = el('a', null, b.name.slice(fam.name.length + 1) || b.name);
+            sa.href = '#' + b.id;
+            sli.appendChild(sa);
+            sub.appendChild(sli);
+          });
+          li.appendChild(sub);
         }
+        tocEl.appendChild(li);
 
-        function renderAllChars(dataSets) {
+        benches.forEach(function (b) { section.appendChild(renderBench(g, b, lo, hi)); });
+        mainEl.appendChild(section);
+      });
+    });
+    if (shown === 0) mainEl.appendChild(el('p', 'empty', 'No benchmarks match the filter.'));
+  }
 
-          function renderGraph(parent, name, dataset) {
-            const canvas = document.createElement('canvas');
-            canvas.className = 'benchmark-chart';
-            parent.appendChild(canvas);
+  function renderBench(g, b, lo, hi) {
+    const art = el('article', 'bench');
+    art.id = b.id;
+    // A benchmark without sub-benchmarks is its family's only member, and the
+    // section heading already names it. (Go doesn't report a result for a
+    // benchmark that runs sub-benchmarks.)
+    if (b.name.indexOf('/') >= 0) art.appendChild(el('h3', null, b.name));
 
-            const color = toolColors[dataset.length > 0 ? dataset[0].tool : '_'];
-            const data = {
-              labels: dataset.map(d => d.commit.id.slice(0, 7)),
-              datasets: [
-                {
-                  label: name,
-                  data: dataset.map(d => d.bench.value),
-                  borderColor: color,
-                  backgroundColor: color + '60', // Add alpha for #rrggbbaa
-                }
-              ],
-            };
-            const options = {
-              scales: {
-                xAxes: [
-                  {
-                    scaleLabel: {
-                      display: true,
-                      labelString: 'commit',
-                    },
-                  }
-                ],
-                yAxes: [
-                  {
-                    scaleLabel: {
-                      display: true,
-                      labelString: dataset.length > 0 ? dataset[0].bench.unit : '',
-                    },
-                    ticks: {
-                      beginAtZero: true,
-                    }
-                  }
-                ],
-              },
-              tooltips: {
-                callbacks: {
-                  afterTitle: items => {
-                    const {index} = items[0];
-                    const data = dataset[index];
-                    return '\n' + data.commit.message + '\n\n' + data.commit.timestamp + ' committed by @' + data.commit.committer.username + '\n';
-                  },
-                  label: item => {
-                    let label = item.value;
-                    const { range, unit } = dataset[item.index].bench;
-                    label += ' ' + unit;
-                    if (range) {
-                      label += ' (' + range + ')';
-                    }
-                    return label;
-                  },
-                  afterLabel: item => {
-                    const { extra } = dataset[item.index].bench;
-                    return extra ? '\n' + extra : '';
-                  }
-                }
-              },
-              onClick: (_mouseEvent, activeElems) => {
-                if (activeElems.length === 0) {
-                  return;
-                }
-                // XXX: Undocumented. How can we know the index?
-                const index = activeElems[0]._index;
-                const url = dataset[index].commit.url;
-                window.open(url, '_blank');
-              },
-            };
+    const latest = el('p', 'latest');
+    b.metrics.forEach(function (m, idx) {
+      const p = m.points[m.points.length - 1];
+      if (!p) return;
+      if (idx > 0) latest.appendChild(document.createTextNode(' · '));
+      latest.appendChild(document.createTextNode(shortLabel(m.unit) + ' '));
+      latest.appendChild(el('b', null, fmtValue(m.unit, p.v)));
+    });
+    const last = lastPoint(b);
+    if (last) latest.appendChild(document.createTextNode(' at ' + shortSha(g.runs[last.i])));
+    art.appendChild(latest);
 
-            new Chart(canvas, {
-              type: 'line',
-              data,
-              options,
-            });
-          }
+    const charts = el('div', 'charts');
+    art.appendChild(charts);
+    b.metrics.forEach(function (m) { charts.appendChild(renderChart(g, b, m, lo, hi)); });
 
-          function renderBenchSet(name, benchSet, main) {
-            const setElem = document.createElement('div');
-            setElem.className = 'benchmark-set';
-            main.appendChild(setElem);
+    art.appendChild(renderTable(g, b, lo));
+    return art;
+  }
 
-            const nameElem = document.createElement('h1');
-            nameElem.className = 'benchmark-title';
-            nameElem.textContent = name;
-            setElem.appendChild(nameElem);
+  function lastPoint(b) {
+    let best = null;
+    b.metrics.forEach(function (m) {
+      const p = m.points[m.points.length - 1];
+      if (p && (!best || p.i > best.i)) best = p;
+    });
+    return best;
+  }
 
-            const graphsElem = document.createElement('div');
-            graphsElem.className = 'benchmark-graphs';
-            setElem.appendChild(graphsElem);
+  // renderChart draws one metric of one benchmark as a line over the runs in
+  // [lo, hi], positioned by run index so that every chart in a group shares
+  // its x positions. The y axis always starts at zero, so that run-to-run
+  // noise isn't magnified into an apparent regression.
+  function renderChart(g, b, m, lo, hi) {
+    const wrap = el('div', 'chart');
+    wrap.tabIndex = 0;
+    wrap.appendChild(el('p', 'title', METRIC_LABEL[m.unit] || m.unit));
+    const pts = m.points.filter(function (p) { return p.i >= lo && p.i <= hi; });
+    const svg = document.createElementNS(SVG_NS, 'svg');
+    wrap.appendChild(svg);
 
-            for (const [benchName, benches] of benchSet.entries()) {
-              renderGraph(graphsElem, benchName, benches)
-            }
-          }
+    // Width is read after insertion, so defer drawing to the next frame.
+    requestAnimationFrame(function () { draw(); });
 
-          const main = document.getElementById('main');
-          for (const {name, dataSet} of dataSets) {
-            renderBenchSet(name, dataSet, main);
-          }
+    let geom = null;
+    let focus = -1;
+
+    function draw() {
+      const W = svg.clientWidth || 300;
+      svg.setAttribute('viewBox', '0 0 ' + W + ' ' + H);
+      svg.textContent = '';
+      const pw = W - M.left - M.right, ph = H - M.top - M.bottom;
+      const maxV = pts.reduce(function (mx, p) { return Math.max(mx, p.v); }, 0);
+      const scale = pickScale(m.unit, maxV);
+      const ticks = niceTicks(maxV / scale.div);
+      const top = ticks[ticks.length - 1] * scale.div || 1;
+      const span = Math.max(1, hi - lo);
+      const x = function (i) { return hi === lo ? M.left + pw / 2 : M.left + ((i - lo) / span) * pw; };
+      const y = function (v) { return M.top + ph - (v / top) * ph; };
+
+      ticks.forEach(function (t) {
+        const ty = y(t * scale.div);
+        line(M.left, ty, M.left + pw, ty, t === 0 ? 'var(--axis)' : 'var(--grid)');
+        text(M.left - 6, ty + 4, t === 0 ? '0' : fmtTick(t) + unitSep(m.unit, scale.suffix), 'end');
+      });
+
+      const firstRun = g.runs[lo], lastRun = g.runs[hi];
+      if (firstRun) text(M.left, H - 6, fmtDate(runDate(firstRun)), hi === lo ? 'middle' : 'start', hi === lo ? M.left + pw / 2 : null);
+      if (lastRun && hi > lo) text(M.left + pw, H - 6, fmtDate(runDate(lastRun)), 'end');
+
+      if (pts.length > 1) {
+        const d = pts.map(function (p, k) { return (k ? 'L' : 'M') + x(p.i).toFixed(1) + ' ' + y(p.v).toFixed(1); }).join(' ');
+        const area = document.createElementNS(SVG_NS, 'path');
+        area.setAttribute('d', d + ' L' + x(pts[pts.length - 1].i).toFixed(1) + ' ' + y(0) + ' L' + x(pts[0].i).toFixed(1) + ' ' + y(0) + ' Z');
+        area.setAttribute('fill', 'var(--series-wash)');
+        svg.appendChild(area);
+        const path = document.createElementNS(SVG_NS, 'path');
+        path.setAttribute('d', d);
+        path.setAttribute('fill', 'none');
+        path.setAttribute('stroke', 'var(--series)');
+        path.setAttribute('stroke-width', '2');
+        path.setAttribute('stroke-linejoin', 'round');
+        path.setAttribute('stroke-linecap', 'round');
+        svg.appendChild(path);
+      }
+
+      const cross = line(0, M.top, 0, M.top + ph, 'var(--axis)');
+      cross.setAttribute('visibility', 'hidden');
+      const hoverDot = dot(0, 0);
+      hoverDot.setAttribute('visibility', 'hidden');
+      if (pts.length) {
+        const lp = pts[pts.length - 1];
+        svg.insertBefore(dot(x(lp.i), y(lp.v)), cross);
+      }
+
+      geom = { x: x, y: y, cross: cross, hoverDot: hoverDot };
+      wrap.setAttribute('aria-label', b.name + ', ' + (METRIC_LABEL[m.unit] || m.unit) + ': ' + pts.length +
+        (pts.length === 1 ? ' run' : ' runs') + (pts.length ? ', latest ' + fmtValue(m.unit, pts[pts.length - 1].v) : ''));
+    }
+
+    function nearest(clientX) {
+      const r = svg.getBoundingClientRect();
+      const px = clientX - r.left;
+      let best = -1, bestD = Infinity;
+      pts.forEach(function (p, k) {
+        const dd = Math.abs(geom.x(p.i) - px);
+        if (dd < bestD) { bestD = dd; best = k; }
+      });
+      return best;
+    }
+
+    function show(k, anchor) {
+      if (!geom || k < 0 || k >= pts.length) return;
+      focus = k;
+      const p = pts[k];
+      const px = geom.x(p.i), py = geom.y(p.v);
+      geom.cross.setAttribute('x1', px); geom.cross.setAttribute('x2', px);
+      geom.cross.setAttribute('visibility', 'visible');
+      geom.hoverDot.setAttribute('cx', px); geom.hoverDot.setAttribute('cy', py);
+      geom.hoverDot.setAttribute('visibility', 'visible');
+      const r = svg.getBoundingClientRect();
+      showTip(g.runs[p.i], b, m, p, anchor || { x: r.left + px, y: r.top + py });
+    }
+
+    function hide() {
+      focus = -1;
+      if (geom) {
+        geom.cross.setAttribute('visibility', 'hidden');
+        geom.hoverDot.setAttribute('visibility', 'hidden');
+      }
+      hideTip();
+    }
+
+    function open(k) {
+      const run = pts[k] && g.runs[pts[k].i];
+      if (run && run.commit && run.commit.url) window.open(run.commit.url, '_blank', 'noopener');
+    }
+
+    svg.addEventListener('pointermove', function (e) { show(nearest(e.clientX), { x: e.clientX, y: e.clientY }); });
+    svg.addEventListener('pointerleave', hide);
+    svg.addEventListener('click', function (e) { open(nearest(e.clientX)); });
+    wrap.addEventListener('focus', function () { show(pts.length - 1); });
+    wrap.addEventListener('blur', hide);
+    wrap.addEventListener('keydown', function (e) {
+      if (e.key === 'ArrowLeft') { show(Math.max(0, focus - 1)); e.preventDefault(); }
+      else if (e.key === 'ArrowRight') { show(Math.min(pts.length - 1, focus + 1)); e.preventDefault(); }
+      else if (e.key === 'Home') { show(0); e.preventDefault(); }
+      else if (e.key === 'End') { show(pts.length - 1); e.preventDefault(); }
+      else if (e.key === 'Enter') { open(focus); }
+      else if (e.key === 'Escape') { hide(); }
+    });
+
+    function line(x1, y1, x2, y2, stroke) {
+      const l = document.createElementNS(SVG_NS, 'line');
+      l.setAttribute('x1', x1); l.setAttribute('y1', y1);
+      l.setAttribute('x2', x2); l.setAttribute('y2', y2);
+      l.setAttribute('stroke', stroke);
+      l.setAttribute('stroke-width', '1');
+      l.setAttribute('shape-rendering', 'crispEdges');
+      svg.appendChild(l);
+      return l;
+    }
+    function text(tx, ty, s, anchor, cx) {
+      const t = document.createElementNS(SVG_NS, 'text');
+      t.setAttribute('x', cx != null ? cx : tx); t.setAttribute('y', ty);
+      t.setAttribute('text-anchor', anchor);
+      t.textContent = s;
+      svg.appendChild(t);
+      return t;
+    }
+    function dot(cx, cy) {
+      const c = document.createElementNS(SVG_NS, 'circle');
+      c.setAttribute('cx', cx); c.setAttribute('cy', cy); c.setAttribute('r', '4');
+      c.setAttribute('fill', 'var(--series)');
+      c.setAttribute('stroke', 'var(--surface)');
+      c.setAttribute('stroke-width', '2');
+      svg.appendChild(c);
+      return c;
+    }
+
+    return wrap;
+  }
+
+  function renderTable(g, b, lo) {
+    const det = el('details');
+    det.appendChild(el('summary', null, 'Data table'));
+    det.addEventListener('toggle', function () {
+      if (!det.open || det.querySelector('table')) return;
+      const table = el('table');
+      const head = el('tr');
+      ['Commit', 'Date'].concat(b.metrics.map(function (m) { return METRIC_LABEL[m.unit] || m.unit; }))
+        .forEach(function (h) { head.appendChild(el('th', null, h)); });
+      table.appendChild(head);
+      const byRun = new Map();
+      b.metrics.forEach(function (m, mi) {
+        m.points.forEach(function (p) {
+          if (p.i < lo) return;
+          if (!byRun.has(p.i)) byRun.set(p.i, []);
+          byRun.get(p.i)[mi] = fmtValue(m.unit, p.v);
+        });
+      });
+      Array.from(byRun.keys()).sort(function (a, c) { return c - a; }).forEach(function (i) {
+        const run = g.runs[i];
+        const tr = el('tr');
+        const td = el('td');
+        if (run.commit && run.commit.url) {
+          const a = el('a', null, shortSha(run));
+          a.href = run.commit.url;
+          td.appendChild(a);
+        } else {
+          td.textContent = shortSha(run);
         }
+        tr.appendChild(td);
+        tr.appendChild(el('td', null, fmtDate(runDate(run), true)));
+        const vals = byRun.get(i);
+        b.metrics.forEach(function (m, mi) { tr.appendChild(el('td', null, vals[mi] || '')); });
+        table.appendChild(tr);
+      });
+      det.appendChild(table);
+    });
+    return det;
+  }
 
-        renderAllChars(init()); // Start
-      })();
-    </script>
-  </body>
+  function showTip(run, b, m, p, at) {
+    tip.textContent = '';
+    const v = el('div', 'v');
+    v.appendChild(el('span', 'k'));
+    v.appendChild(document.createTextNode(fmtValue(m.unit, p.v)));
+    tip.appendChild(v);
+    tip.appendChild(el('div', 'l', b.name + ' · ' + (METRIC_LABEL[m.unit] || m.unit)));
+    tip.appendChild(el('div', 'l', shortSha(run) + ' · ' + fmtDate(runDate(run), true)));
+    const msg = run.commit && run.commit.message ? run.commit.message.split('\n')[0] : '';
+    if (msg) tip.appendChild(el('div', 'msg', msg.length > 72 ? msg.slice(0, 71) + '…' : msg));
+    if (p.extra) tip.appendChild(el('div', 'l', p.extra.replace(/\n/g, ' · ')));
+    tip.appendChild(el('div', 'hint', 'Click or press Enter to open the commit'));
+    tip.hidden = false;
+    const r = tip.getBoundingClientRect();
+    let left = at.x + 14, top = at.y + 14;
+    if (left + r.width > window.innerWidth - 8) left = at.x - r.width - 14;
+    if (top + r.height > window.innerHeight - 8) top = at.y - r.height - 14;
+    tip.style.left = Math.max(8, left) + 'px';
+    tip.style.top = Math.max(8, top) + 'px';
+  }
+
+  function hideTip() { tip.hidden = true; }
+
+  function pickScale(unit, max) {
+    let steps;
+    if (unit === 'ns/op') steps = [[1e9, 's'], [1e6, 'ms'], [1e3, 'µs'], [1, 'ns']];
+    else if (unit === 'B/op') steps = [[1 << 30, 'GiB'], [1 << 20, 'MiB'], [1 << 10, 'KiB'], [1, 'B']];
+    else steps = [[1e9, 'B'], [1e6, 'M'], [1e3, 'K'], [1, '']];
+    for (let i = 0; i < steps.length; i++) {
+      if (max >= steps[i][0]) return { div: steps[i][0], suffix: steps[i][1] };
+    }
+    return { div: 1, suffix: steps[steps.length - 1][1] };
+  }
+
+  function fmtValue(unit, v) {
+    const s = pickScale(unit, v);
+    const n = v / s.div;
+    const str = n.toLocaleString('en-US', { maximumSignificantDigits: 3 });
+    if (unit === 'ns/op' || unit === 'B/op') return str + ' ' + s.suffix;
+    if (unit === 'allocs/op') return str + s.suffix;
+    return str + s.suffix + ' ' + unit;
+  }
+
+  // unitSep returns the suffix for an axis tick: spaced for units (ms, MiB),
+  // unspaced for count multipliers (10K).
+  function unitSep(unit, suffix) {
+    if (!suffix) return '';
+    return unit === 'ns/op' || unit === 'B/op' ? ' ' + suffix : suffix;
+  }
+
+  function shortLabel(unit) {
+    return { 'ns/op': 'time', 'B/op': 'bytes', 'allocs/op': 'allocs' }[unit] || unit;
+  }
+
+  function fmtTick(t) {
+    return t.toLocaleString('en-US', { maximumFractionDigits: 2 });
+  }
+
+  // niceTicks returns about four evenly spaced ticks from zero that cover max,
+  // stepping by 1, 2, 2.5 or 5 times a power of ten.
+  function niceTicks(max) {
+    if (!(max > 0)) return [0, 1];
+    const raw = max / 4;
+    const pow = Math.pow(10, Math.floor(Math.log10(raw)));
+    const step = [1, 2, 2.5, 5, 10].map(function (f) { return f * pow; }).find(function (s) { return s >= raw; });
+    const ticks = [];
+    for (let t = 0; t < max + step * 0.999; t += step) ticks.push(Number(t.toPrecision(12)));
+    return ticks;
+  }
+
+  function runDate(run) {
+    return (run.commit && run.commit.timestamp) || run.date;
+  }
+
+  function fmtDate(d, withTime) {
+    const date = new Date(d);
+    if (isNaN(date)) return '';
+    const opts = { month: 'short', day: 'numeric', year: 'numeric' };
+    if (withTime) { opts.hour = '2-digit'; opts.minute = '2-digit'; }
+    return date.toLocaleString('en-US', opts);
+  }
+
+  function shortSha(run) {
+    return run && run.commit && run.commit.id ? run.commit.id.slice(0, 7) : '';
+  }
+
+  function slug(s) {
+    return s.replace(/[^A-Za-z0-9_-]+/g, '-').replace(/^-+|-+$/g, '');
+  }
+
+  function el(tag, cls, txt) {
+    const e = document.createElement(tag);
+    if (cls) e.className = cls;
+    if (txt != null) e.textContent = txt;
+    return e;
+  }
+})();
+</script>
+</body>
 </html>
