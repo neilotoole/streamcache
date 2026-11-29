@@ -15,6 +15,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
 	"github.com/neilotoole/streamcache"
@@ -178,13 +179,26 @@ func requireNoTake[C any](tb testing.TB, c <-chan C, msgAndArgs ...any) {
 	}
 }
 
-// requireTake fails if a value is not taken from c.
+// requireTake fails if a value is not taken from c. Like any require-style
+// helper, it must only be called from the test's own goroutine: use
+// assertTake in goroutines started by the test.
 func requireTake[C any](tb testing.TB, c <-chan C, msgAndArgs ...any) {
+	tb.Helper()
+	if !assertTake(tb, c, msgAndArgs...) {
+		tb.FailNow()
+	}
+}
+
+// assertTake reports a failure, and returns false, if a value is not taken
+// from c. Unlike requireTake, it doesn't call FailNow, so it is safe to call
+// from goroutines started by the test.
+func assertTake[C any](tb testing.TB, c <-chan C, msgAndArgs ...any) bool {
 	tb.Helper()
 	select {
 	case <-c:
+		return true
 	default:
-		require.Fail(tb, "unexpected failure to take from channel", msgAndArgs...)
+		return assert.Fail(tb, "unexpected failure to take from channel", msgAndArgs...)
 	}
 }
 
@@ -218,20 +232,31 @@ func requireNoTotal(tb testing.TB, s *streamcache.Stream) {
 	require.Equal(tb, 0, size)
 }
 
-// requireTotal requires that s.Total doesn't block, and
-// that s.Total returns want and no error.
+// requireTotal requires that s.Total doesn't block, and that s.Total
+// returns want and no error. It must only be called from the test's own
+// goroutine: use assertTotal in goroutines started by the test.
+func requireTotal(tb testing.TB, s *streamcache.Stream, want int) {
+	tb.Helper()
+	if !assertTotal(tb, s, want) {
+		tb.FailNow()
+	}
+}
+
+// assertTotal reports a failure, and returns false, unless s.Total doesn't
+// block and returns want and no error. Unlike requireTotal, it doesn't call
+// FailNow, so it is safe to call from goroutines started by the test.
 //
 // Total blocks until s.Filled is closed, so "doesn't block" is checked
 // directly, without a timer: a timeout here would fail spuriously
 // whenever the scheduler delays this goroutine past it, as happens under
 // the race detector with thousands of goroutines on a small CI runner.
-func requireTotal(tb testing.TB, s *streamcache.Stream, want int) {
+func assertTotal(tb testing.TB, s *streamcache.Stream, want int) bool {
 	tb.Helper()
-
-	requireTake(tb, s.Filled(), "s.Total would block: s.Filled is not closed")
+	if !assertTake(tb, s.Filled(), "s.Total would block: s.Filled is not closed") {
+		return false
+	}
 	size, err := s.Total(context.Background())
-	require.NoError(tb, err)
-	require.Equal(tb, want, size)
+	return assert.NoError(tb, err) && assert.Equal(tb, want, size)
 }
 
 // generateSampleFile generates a temp file of sample data with the

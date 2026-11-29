@@ -224,8 +224,8 @@ func TestStream_File_Concurrent_SealLate(t *testing.T) {
 			gotData, err := io.ReadAll(r)
 			assert.NoError(t, err)
 			assert.Equal(t, string(wantData), string(gotData))
-			requireTake(t, s.Filled())
-			requireTotal(t, s, wantSize)
+			assertTake(t, s.Filled())
+			assertTotal(t, s, wantSize)
 		}(r)
 	}
 
@@ -281,9 +281,11 @@ func TestStream_File_Concurrent_SealMiddle(t *testing.T) {
 			}
 
 			gotData, gotErr := io.ReadAll(r)
-			require.NoError(t, gotErr)
-			requireTotal(t, s, wantSize)
-			requireTake(t, s.Filled())
+			if !assert.NoError(t, gotErr) {
+				return
+			}
+			assertTotal(t, s, wantSize)
+			assertTake(t, s.Filled())
 
 			assert.Equal(t, string(wantData), string(gotData))
 		}(i, rdrs[i])
@@ -415,6 +417,22 @@ func TestSizeTotal(t *testing.T) {
 	require.Equal(t, wantData, gotData)
 	require.Equal(t, 0, s.Size())
 	requireTotal(t, s, 0)
+}
+
+// TestTotal_NilContext checks that Stream.Total treats a nil context as
+// context.Background, rather than panicking.
+func TestTotal_NilContext(t *testing.T) {
+	t.Parallel()
+
+	s := streamcache.New(strings.NewReader(anything))
+	r := s.NewReader(context.Background())
+	_, err := io.ReadAll(r)
+	require.NoError(t, err)
+
+	var nilCtx context.Context
+	size, err := s.Total(nilCtx)
+	require.NoError(t, err)
+	require.Equal(t, len(anything), size)
 }
 
 func TestClose(t *testing.T) {
@@ -554,8 +572,8 @@ func TestContextCancelBeforeSrcRead(t *testing.T) {
 		defer wg.Done()
 		// r1 will block until it receives from src.unblock.
 		n, err := r1.Read(buf1)
-		require.NoError(t, err)
-		require.Equal(t, 0, n)
+		assert.NoError(t, err)
+		assert.Equal(t, 0, n)
 	}()
 
 	time.Sleep(sleep)

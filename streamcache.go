@@ -438,7 +438,9 @@ func (s *Stream) readFinal(r *Reader, p []byte, offset int) (n int, err error) {
 	switch {
 	// Every case below is reachable (and covered by the TestReadFinal_* tests)
 	// except offset > s.size, which is a defensive guard: a reader's offset
-	// never exceeds the number of bytes read from src.
+	// never exceeds the number of bytes read from src. The guard is covered
+	// by TestReadFinal_OffsetBeyondSize_Panics, which calls readFinal
+	// directly with an impossible offset.
 	case end < s.size:
 		// The read can be satisfied entirely from the cache.
 		// Subsequent reads could also be satisfied by the
