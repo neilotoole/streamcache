@@ -10,11 +10,15 @@ permissions:
   contents: read
 
 # Cancel superseded runs on the same PR (e.g. rapid pushes to its branch).
-# Runs on master are never cancelled: each merge commit gets its own test
-# result and benchmark data point, even when merges land close together.
+# Each push to master gets its own group, keyed by commit, so master runs
+# never share one. In a shared group GitHub replaces a pending run when a
+# newer one arrives, even with cancel-in-progress off, which would drop a
+# merge commit's test result and benchmark data point. The bench jobs of
+# close merges can then run at the same time; github-action-benchmark
+# fetches benchmark-data and retries its push if another run got there first.
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+  group: ${{ github.workflow }}-${{ github.event_name == 'pull_request' && github.ref || github.sha }}
+  cancel-in-progress: true
 
 # Use bash on every runner (incl. Windows, where it ships via Git Bash) so
 # `run:` commands parse identically. PowerShell mangles args like

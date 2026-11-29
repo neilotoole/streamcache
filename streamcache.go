@@ -317,8 +317,8 @@ TOP:
 			// We couldn't get the read lock, because a writer holds or
 			// is waiting for cMu: another reader updating the cache after
 			// reading from src, or a call to NewReader, Seal or Close.
-			// The write lock is only ever held briefly, so our naive
-			// strategy here is to just go back to the top.
+			// Rather than wait here, go back to the top, which takes the
+			// read lock with a blocking RLock.
 			goto TOP
 		}
 

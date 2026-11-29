@@ -183,13 +183,15 @@ func BenchmarkVsStdlib(b *testing.B) {
 	}
 }
 
-// BenchmarkSlowSource has readers share a source that blocks on every Read,
-// like a network connection or a pipe. While the reader holding the src lock
-// is blocked in src.Read, the other readers catch up from the cache or queue
-// for the lock. The other benchmarks' bytes.Reader sources never block. It
-// measures end-to-end throughput under that contention, not lock fairness:
-// the source hands over each chunk as soon as it's asked, and io.ReadAll's
-// buffer growth accounts for most of the allocations.
+// BenchmarkSlowSource has readers share a source whose data arrives in
+// chunks over an unbuffered channel, like a network connection or a pipe: a
+// Read that needs the next chunk blocks until the producer hands it over.
+// While the reader holding the src lock is blocked in src.Read, the other
+// readers catch up from the cache or queue for the lock. The other
+// benchmarks' bytes.Reader sources never block. It measures end-to-end
+// throughput under that contention, not lock fairness: the producer sends
+// each chunk as soon as it can, and io.ReadAll's buffer growth accounts for
+// most of the allocations.
 func BenchmarkSlowSource(b *testing.B) {
 	const chunkSize = 4096
 

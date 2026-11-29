@@ -153,8 +153,9 @@ To run the benchmarks and summarize them:
 go test -bench . -benchmem -run='^$' -count=10 | benchstat -
 ```
 
-`BenchmarkSlowSource` reads from a source that blocks on every read, so
-readers contend for the source lock and catch up from the cache while another
+`BenchmarkSlowSource` reads from a source that hands over its data in chunks
+over an unbuffered channel, so a read that needs the next chunk waits for it.
+Readers contend for the source lock and catch up from the cache while another
 reader waits on the source. It measures end-to-end throughput under that
 contention, not the fairness of the lock.
 
