@@ -84,3 +84,107 @@ jobs:
           files: ./coverage.out
           token: ${{ secrets.CODECOV_TOKEN }}
           fail_ci_if_error: false
+
+  # Track benchmark performance over time. Runs only on pushes to master:
+  # storing history needs a writable token, which PRs from forks/Dependabot
+  # don't get. Pinned to a single OS, but ubuntu-latest still hands out
+  # different CPU models from run to run, so read the results as a trend.
+  bench:
+    if: github.event_name == 'push'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write # push results to the benchmark-data branch
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-go@v7
+        with:
+          go-version: stable
+
+      # GitHub's bash runs with `set -o pipefail`, so a failing `go test`
+      # still fails this step despite the pipe into tee.
+      - name: Run benchmarks
+        run: go test -bench=. -benchmem -run=^$ ./... | tee benchmark-output.txt
+
+      # Appends the result to the orphan `benchmark-data` branch, which
+      # GitHub Pages serves; the trend chart is at dev/bench/index.html.
+      # Regression alerts are off: consecutive runs often land on different
+      # CPU models, which makes unchanged code look several times slower.
+      # Regressions are caught at PR time by bench-compare.
+      - name: Store benchmark result
+        uses: benchmark-action/github-action-benchmark@v1
+        with:
+          name: streamcache benchmarks
+          tool: go
+          output-file-path: benchmark-output.txt
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          gh-pages-branch: benchmark-data
+          auto-push: true
+          comment-on-alert: false
+          fail-on-alert: false
+
+  # PR-time comparison: benchmark the PR's base and head commits inside
+  # one job, so both run on the same VM. Comparing against the result
+  # stored on benchmark-data doesn't work: ubuntu-latest hands out whatever
+  # CPU model is free, so that result usually comes from different
+  # hardware, and unchanged code can appear several times slower.
+  #
+  # The two test binaries run alternately, so drift in a noisy shared
+  # runner is spread across both sides, and benchstat reports which
+  # differences are statistically significant. Needs only read access, so
+  # it also runs for forks. Results are informational: the job fails only
+  # if a build or benchmark run fails.
+  bench-compare:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    env:
+      # Rounds per side. benchstat needs at least 6 samples to call a
+      # difference significant at its default confidence level.
+      ROUNDS: 6
+    steps:
+      # Check out the PR's head commit explicitly. The default for a
+      # pull_request event is a merge of the head into the base, which
+      # is not the commit the summary below names.
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          path: head
+
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.event.pull_request.base.sha }}
+          path: base
+
+      - uses: actions/setup-go@v7
+        with:
+          go-version: stable
+          cache-dependency-path: |
+            head/go.sum
+            base/go.sum
+
+      - name: Build benchmark binaries
+        run: |
+          (cd base && go test -c -o ../base.test .)
+          (cd head && go test -c -o ../head.test .)
+
+      - name: Run benchmarks (base and head interleaved)
+        run: |
+          for i in $(seq "$ROUNDS"); do
+            echo "::group::round $i of $ROUNDS"
+            ./base.test -test.run='^$' -test.bench=. -test.benchmem | tee -a base.txt
+            ./head.test -test.run='^$' -test.bench=. -test.benchmem | tee -a head.txt
+            echo "::endgroup::"
+          done
+
+      - name: Compare with benchstat
+        run: |
+          go install golang.org/x/perf/cmd/benchstat@latest
+          {
+            echo '### Benchmarks: base vs. head, same runner'
+            echo
+            echo "Base \`${{ github.event.pull_request.base.sha }}\`, head \`${{ github.event.pull_request.head.sha }}\`, $ROUNDS interleaved rounds each."
+            echo
+            echo '```'
+            benchstat base=base.txt head=head.txt
+            echo '```'
+          } | tee -a "$GITHUB_STEP_SUMMARY"
