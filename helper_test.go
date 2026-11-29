@@ -220,25 +220,16 @@ func requireNoTotal(tb testing.TB, s *streamcache.Stream) {
 
 // requireTotal requires that s.Total doesn't block, and
 // that s.Total returns want and no error.
+//
+// Total blocks until s.Filled is closed, so "doesn't block" is checked
+// directly, without a timer: a timeout here would fail spuriously
+// whenever the scheduler delays this goroutine past it, as happens under
+// the race detector with thousands of goroutines on a small CI runner.
 func requireTotal(tb testing.TB, s *streamcache.Stream, want int) {
 	tb.Helper()
 
-	var (
-		ctx, cancel = context.WithCancelCause(context.Background())
-		err         error
-		size        int
-		wait        = make(chan struct{})
-	)
-
-	go func() {
-		time.AfterFunc(totalTimeout, func() {
-			cancel(errors.New("fail"))
-		})
-		size, err = s.Total(ctx)
-		wait <- struct{}{}
-	}()
-
-	<-wait
+	requireTake(tb, s.Filled(), "s.Total would block: s.Filled is not closed")
+	size, err := s.Total(context.Background())
 	require.NoError(tb, err)
 	require.Equal(tb, want, size)
 }

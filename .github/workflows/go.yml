@@ -2,36 +2,79 @@ name: Go
 
 on:
   push:
+    branches: [master]
   pull_request:
 
-env:
-  GOLANGCI_LINT_VERSION: v2.12.2
+# Least privilege: the jobs only read the repo.
+permissions:
+  contents: read
 
+# Cancel superseded runs on the same ref (e.g. rapid pushes to a PR branch).
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+# Use bash on every runner (incl. Windows, where it ships via Git Bash) so
+# `run:` commands parse identically. PowerShell mangles args like
+# -coverprofile=coverage.out, splitting them into bogus package paths.
+defaults:
+  run:
+    shell: bash
+
+# Go versions: build-test runs on the oldest supported Go and the current
+# one. Every other job uses `stable`, the current release. They don't read
+# the version from go.mod, because a `go 1.N.0` line would pin them to that
+# exact patch release instead of the latest 1.N.x.
 jobs:
-  build-test:
+  lint:
     runs-on: ubuntu-latest
     steps:
-    - uses: actions/checkout@v7
+      - uses: actions/checkout@v7
 
-    - name: Set up Go
-      uses: actions/setup-go@v7
-      with:
-        go-version-file: go.mod
+      - uses: actions/setup-go@v7
+        with:
+          go-version: stable
 
-    - name: Build
-      run: go build -v ./...
+      - name: Lint
+        uses: golangci/golangci-lint-action@v9
+        with:
+          # Dependabot does not track this input: bump it by hand, and
+          # keep it in step with the version used locally.
+          version: v2.15.0
 
-    - name: golangci-lint
-      uses: golangci/golangci-lint-action@v9
-      with:
-        skip-cache: true
-        version: ${{ env.GOLANGCI_LINT_VERSION }}
+  build-test:
+    strategy:
+      matrix:
+        os: [ ubuntu-latest, macos-latest, windows-latest ]
+        # The oldest Go the module supports (the `go` line in go.mod) and
+        # `stable`, the current release, which is what every other job
+        # uses. Update the first when go.mod's minimum moves; the second
+        # follows new Go releases by itself.
+        go: [ '1.26', 'stable' ]
+    name: build-test (${{ matrix.os }}, go ${{ matrix.go }})
+    runs-on: ${{ matrix.os }}
 
-    - name: Test
-      run: go test -v -coverprofile=coverage.out -covermode=atomic ./...
+    steps:
+      - uses: actions/checkout@v7
 
-    - name: Upload coverage to Codecov
-      uses: codecov/codecov-action@v7
-      with:
-        files: coverage.out
-        token: ${{ secrets.CODECOV_TOKEN }}
+      - uses: actions/setup-go@v7
+        with:
+          go-version: ${{ matrix.go }}
+
+      - name: Build
+        run: go build -v ./...
+
+      - name: Test
+        run: go test -race -shuffle=on -covermode=atomic -coverprofile=coverage.out -v ./...
+
+      # Upload coverage once (from one Linux leg); the profile is identical
+      # across the matrix for this pure-Go package. Requires the CODECOV_TOKEN
+      # repo secret. fail_ci_if_error stays false so a flaky upload or a
+      # missing token can't break an otherwise-green build.
+      - name: Upload coverage to Codecov
+        if: matrix.os == 'ubuntu-latest' && matrix.go == 'stable'
+        uses: codecov/codecov-action@v7
+        with:
+          files: ./coverage.out
+          token: ${{ secrets.CODECOV_TOKEN }}
+          fail_ci_if_error: false

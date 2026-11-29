@@ -59,7 +59,7 @@ linters:
     exhaustive:
       check:
         - switch
-        - map
+        - mapliteral
     funlen:
       lines: 150
       statements: 100
@@ -381,7 +381,7 @@ linters:
       - internal/chanmu/stdlib_test.go
       - third_party$
       - builtin$
-      - examples$
+      - ^examples/
 issues:
   max-same-issues: 3
 formatters:
@@ -391,11 +391,13 @@ formatters:
   settings:
     gofumpt:
       module-path: github.com/neilotoole/streamcache
-      extra-rules: true
+      extra:
+        group-params: true
+        clothe-returns: true
   exclusions:
     generated: lax
     paths:
       - internal/chanmu/stdlib_test.go
       - third_party$
       - builtin$
-      - examples$
+      - ^examples/
