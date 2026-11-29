@@ -154,6 +154,15 @@ use the cache.
 
 ## Changelog
 
+### Unreleased
+
+#### Changed
+
+- Upgraded [`fifomu`](https://github.com/neilotoole/fifomu) from v0.2.0 to
+  [v0.3.0](https://github.com/neilotoole/fifomu/releases/tag/v0.3.0), which
+  makes the source-read lock strictly FIFO: a reader can no longer take the
+  lock ahead of a reader already waiting for it. The API is unchanged.
+
 ### v0.4.0 - 2026-05-25
 
 #### Added

@@ -85,13 +85,17 @@ type Stream struct {
 	cache []byte
 
 	// srcMu guards concurrent access to reading from src. Note that it is not
-	// an instance of sync.Mutex, but instead fifomu.Mutex, which is a mutex
-	// whose Lock method returns the lock to callers in FIFO call order. This is
-	// important in Stream.readMain because, as implemented, a reader could get
+	// an instance of sync.Mutex, but instead fifomu.Mutex, which grants the
+	// lock strictly in the order that callers arrive. This is important in
+	// Stream.readMain because, as implemented, a reader could otherwise get
 	// the src lock on repeated calls, starving the other readers, which is a
-	// big problem if that greedy reader blocks on reading from src. Most likely
-	// our use of locks could be improved to avoid this scenario, but that's
-	// where we're at today.
+	// big problem if that greedy reader blocks on reading from src.
+	//
+	// readMain first tries srcMu.TryLock, and only falls back to srcMu.Lock
+	// when that fails. As of fifomu v0.3.0, TryLock fails if another caller
+	// has already taken its place in line in Lock, so this fast path can't
+	// jump the queue either. Most likely our use of locks could be improved
+	// to avoid relying on FIFO order at all, but that's where we're at today.
 	srcMu fifomu.Mutex
 
 	// size is the count of bytes read from src.
