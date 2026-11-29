@@ -67,6 +67,12 @@ jobs:
       - name: Test
         run: go test -race -shuffle=on -covermode=atomic -coverprofile=coverage.out -v ./...
 
+      # Run each benchmark for a single iteration, with the race detector, so
+      # a broken or racy benchmark fails here, on every platform. Timings
+      # from one iteration mean nothing, so the output is not kept.
+      - name: Benchmark smoke test
+        run: go test -race -run='^$' -bench=. -benchtime=1x ./...
+
       # Upload coverage once (from one Linux leg); the profile is identical
       # across the matrix for this pure-Go package. Requires the CODECOV_TOKEN
       # repo secret. fail_ci_if_error stays false so a flaky upload or a
