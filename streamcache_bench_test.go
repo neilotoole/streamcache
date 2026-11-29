@@ -3,6 +3,7 @@ package streamcache_test
 import (
 	"bytes"
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"math"
@@ -16,6 +17,10 @@ import (
 
 	"github.com/neilotoole/streamcache"
 )
+
+// The benchmarks are sized to run in CI, where their results are tracked
+// over time by benchmark name. Keep the suite's time and memory modest, and
+// bear in mind that adding, removing or renaming a case starts a new series.
 
 // BenchmarkDevelop is used during development as a standard benchmark
 // for A/B testing.
@@ -35,9 +40,8 @@ func BenchmarkDevelop(b *testing.B) {
 	ctx := context.Background()
 
 	b.ReportAllocs()
-	b.ResetTimer()
 
-	for i := 0; i < b.N; i++ {
+	for b.Loop() {
 		stream := streamcache.New(bytes.NewReader(wantBlob))
 		rdrs := make([]*streamcache.Reader, numReaders)
 		for j := range rdrs {
@@ -47,24 +51,20 @@ func BenchmarkDevelop(b *testing.B) {
 		stream.Seal()
 
 		wg := &sync.WaitGroup{}
-		wg.Add(len(rdrs))
-		for j := range rdrs {
-			go func(j int) {
-				defer wg.Done()
-				defer rdrs[j].Close()
-				p, err := io.ReadAll(rdrs[j])
+		for _, r := range rdrs {
+			wg.Go(func() {
+				defer r.Close()
+				p, err := io.ReadAll(r)
 				assert.NoError(b, err)
 				assert.Equal(b, len(wantBlob), len(p))
 				if testBlobContents {
 					assert.Equal(b, wantBlob, p)
 				}
-			}(j)
+			})
 		}
 		wg.Wait()
 		requireTake(b, stream.Done())
 	}
-
-	b.StopTimer()
 }
 
 func BenchmarkReaders_RunParallel(b *testing.B) {
@@ -72,12 +72,11 @@ func BenchmarkReaders_RunParallel(b *testing.B) {
 	// See also BenchmarkReaders_Goroutines.
 	initBlobs()
 
-	for _, blobSize := range blobSizes {
+	for _, blobSize := range []int{size786KB} {
 		wantBlob := blobs[blobSize]
 
 		b.Run("blob-"+humanSize(blobSize), func(b *testing.B) {
 			for _, sealed := range []bool{true, false} {
-				sealed := sealed
 				b.Run(cond(sealed, "sealed", "unsealed"), func(b *testing.B) {
 					stream := streamcache.New(bytes.NewReader(wantBlob))
 					rdrCount := &atomic.Int64{}
@@ -107,45 +106,24 @@ func BenchmarkReaders_RunParallel(b *testing.B) {
 func BenchmarkReaders_Goroutines(b *testing.B) {
 	initBlobs()
 
-	for _, blobSize := range blobSizes {
+	for _, blobSize := range []int{size12KB, size786KB} {
 		wantBlob := blobs[blobSize]
 
 		b.Run("blob-"+humanSize(blobSize), func(b *testing.B) {
-			for _, numReaders := range rdrCounts {
-				numReaders := numReaders
-
+			for _, numReaders := range []int{7, 93} {
 				b.Run("rdrs-"+strconv.Itoa(numReaders), func(b *testing.B) {
 					for _, sealed := range []bool{true, false} {
-						sealed := sealed
 						b.Run(cond(sealed, "sealed", "unsealed"), func(b *testing.B) {
-							b.ReportAllocs()
-							b.ResetTimer()
-
 							ctx := context.Background()
+							b.ReportAllocs()
 
-							for i := 0; i < b.N; i++ {
+							for b.Loop() {
 								stream := streamcache.New(bytes.NewReader(wantBlob))
-								rdrs := make([]*streamcache.Reader, numReaders)
-								for j := range rdrs {
-									rdrs[j] = stream.NewReader(ctx)
-								}
-
+								rdrs := newReaders(ctx, stream, numReaders)
 								if sealed {
 									stream.Seal()
 								}
-
-								wg := &sync.WaitGroup{}
-								wg.Add(len(rdrs))
-								for j := range rdrs {
-									go func(j int) {
-										defer wg.Done()
-										defer rdrs[j].Close()
-										p, err := io.ReadAll(rdrs[j])
-										assert.NoError(b, err)
-										assert.Equal(b, len(wantBlob), len(p))
-									}(j)
-								}
-								wg.Wait()
+								readAllConcurrently(b, rdrs, len(wantBlob))
 							}
 						})
 					}
@@ -160,7 +138,7 @@ func BenchmarkReaders_Goroutines(b *testing.B) {
 func BenchmarkVsStdlib(b *testing.B) {
 	initBlobs()
 
-	for _, blobSize := range blobSizes {
+	for _, blobSize := range []int{size9B, size786KB, size6MB} {
 		wantBlob := blobs[blobSize]
 
 		b.Run("blob-"+humanSize(blobSize), func(b *testing.B) {
@@ -170,9 +148,7 @@ func BenchmarkVsStdlib(b *testing.B) {
 				}
 
 				b.ReportAllocs()
-				b.ResetTimer()
-
-				for i := 0; i < b.N; i++ {
+				for b.Loop() {
 					readAll(b, newRdrFn, len(wantBlob))
 				}
 			})
@@ -186,9 +162,7 @@ func BenchmarkVsStdlib(b *testing.B) {
 				}
 
 				b.ReportAllocs()
-				b.ResetTimer()
-
-				for i := 0; i < b.N; i++ {
+				for b.Loop() {
 					readAll(b, newRdrFn, len(wantBlob))
 				}
 			})
@@ -199,12 +173,121 @@ func BenchmarkVsStdlib(b *testing.B) {
 					r := stream.NewReader(context.Background())
 					return r
 				}
+
 				b.ReportAllocs()
-				b.ResetTimer()
-				for i := 0; i < b.N; i++ {
+				for b.Loop() {
 					readAll(b, newRdrFn, len(wantBlob))
 				}
 			})
+		})
+	}
+}
+
+// BenchmarkSlowSource has readers share a source that blocks on every Read,
+// like a network connection or a pipe. While the reader holding the src lock
+// is blocked in src.Read, the other readers catch up from the cache or queue
+// for the lock, which is where fifomu's FIFO ordering matters. The other
+// benchmarks' bytes.Reader sources never block.
+func BenchmarkSlowSource(b *testing.B) {
+	const chunkSize = 4096
+
+	initBlobs()
+	wantBlob := blobs[size786KB]
+
+	for _, numReaders := range []int{2, 16, 128} {
+		b.Run("rdrs-"+strconv.Itoa(numReaders), func(b *testing.B) {
+			ctx := context.Background()
+			b.ReportAllocs()
+
+			for b.Loop() {
+				stream := streamcache.New(newChanSource(wantBlob, chunkSize))
+				rdrs := newReaders(ctx, stream, numReaders)
+				stream.Seal()
+				readAllConcurrently(b, rdrs, len(wantBlob))
+			}
+		})
+	}
+}
+
+// BenchmarkMixedReadSizes has readers consume the same Stream at different
+// speeds: half read 64 bytes at a time, and half 32KB at a time. The fast
+// readers drive the reads from src, and the slow ones mostly read from the
+// cache behind them.
+func BenchmarkMixedReadSizes(b *testing.B) {
+	const (
+		numReaders = 16
+		slowBuf    = 64
+		fastBuf    = 32 * 1024
+	)
+
+	initBlobs()
+	wantBlob := blobs[size786KB]
+	ctx := context.Background()
+	b.ReportAllocs()
+
+	for b.Loop() {
+		stream := streamcache.New(bytes.NewReader(wantBlob))
+		rdrs := newReaders(ctx, stream, numReaders)
+		stream.Seal()
+
+		wg := &sync.WaitGroup{}
+		for i, r := range rdrs {
+			bufSize := cond(i%2 == 0, slowBuf, fastBuf)
+			wg.Go(func() {
+				defer func() { assert.NoError(b, r.Close()) }()
+				n, err := readInChunks(r, bufSize)
+				assert.NoError(b, err)
+				assert.Equal(b, len(wantBlob), n)
+			})
+		}
+		wg.Wait()
+	}
+}
+
+// BenchmarkNewReaderClose measures adding a Reader to a Stream and closing
+// it without reading, with no other Readers open, and with 1000 open.
+func BenchmarkNewReaderClose(b *testing.B) {
+	for _, numOpen := range []int{0, 1000} {
+		b.Run("open-"+strconv.Itoa(numOpen), func(b *testing.B) {
+			ctx := context.Background()
+			stream := streamcache.New(bytes.NewReader(nil))
+			_ = newReaders(ctx, stream, numOpen)
+			b.ReportAllocs()
+
+			for b.Loop() {
+				r := stream.NewReader(ctx)
+				if err := r.Close(); err != nil {
+					b.Fatal(err)
+				}
+			}
+		})
+	}
+}
+
+// BenchmarkMaxCacheSize compares reading a Stream with and without a cache
+// size limit that is never reached, to show the cost of enforcing it.
+func BenchmarkMaxCacheSize(b *testing.B) {
+	const numReaders = 7
+
+	initBlobs()
+	wantBlob := blobs[size786KB]
+
+	for _, limited := range []bool{false, true} {
+		b.Run(cond(limited, "limited", "unlimited"), func(b *testing.B) {
+			var opts []streamcache.Option
+			if limited {
+				opts = append(opts, streamcache.MaxCacheSize(2*len(wantBlob)))
+			}
+
+			ctx := context.Background()
+			b.ReportAllocs()
+
+			for b.Loop() {
+				// Unsealed, so that every reader reads via the cache.
+				stream := streamcache.New(bytes.NewReader(wantBlob), opts...)
+				rdrs := newReaders(ctx, stream, numReaders)
+				readAllConcurrently(b, rdrs, len(wantBlob))
+			}
 		})
 	}
 }
@@ -216,6 +299,87 @@ func readAll(b *testing.B, newRdrFn func() io.ReadCloser, wantSize int) {
 	require.NoError(b, err)
 	require.Equal(b, wantSize, len(p))
 	require.NoError(b, rc.Close())
+}
+
+// newReaders returns n new Readers of stream.
+func newReaders(ctx context.Context, stream *streamcache.Stream, n int) []*streamcache.Reader {
+	rdrs := make([]*streamcache.Reader, n)
+	for i := range rdrs {
+		rdrs[i] = stream.NewReader(ctx)
+	}
+	return rdrs
+}
+
+// readAllConcurrently reads each of rdrs to EOF in its own goroutine,
+// checking that each gets wantSize bytes, and then closes it. It returns
+// when all of rdrs are done.
+func readAllConcurrently(b *testing.B, rdrs []*streamcache.Reader, wantSize int) {
+	b.Helper()
+	wg := &sync.WaitGroup{}
+	for _, r := range rdrs {
+		wg.Go(func() {
+			defer func() { assert.NoError(b, r.Close()) }()
+			p, err := io.ReadAll(r)
+			assert.NoError(b, err)
+			assert.Equal(b, wantSize, len(p))
+		})
+	}
+	wg.Wait()
+}
+
+// readInChunks reads r to EOF using a buffer of bufSize bytes, and returns
+// the number of bytes read.
+func readInChunks(r io.Reader, bufSize int) (int, error) {
+	buf := make([]byte, bufSize)
+	var total int
+	for {
+		n, err := r.Read(buf)
+		total += n
+		if errors.Is(err, io.EOF) {
+			return total, nil
+		}
+		if err != nil {
+			return total, err
+		}
+	}
+}
+
+// chanSource is an io.Reader whose data arrives from a producer goroutine,
+// one chunk at a time over an unbuffered channel, so each Read that needs a
+// new chunk blocks until the producer hands it over. It stands in for a
+// source such as a network connection, where Read blocks.
+type chanSource struct {
+	ch  <-chan []byte
+	buf []byte // unread remainder of the current chunk
+}
+
+// newChanSource returns a chanSource that yields data in chunks of
+// chunkSize bytes, and then io.EOF.
+func newChanSource(data []byte, chunkSize int) *chanSource {
+	ch := make(chan []byte)
+	go func() {
+		defer close(ch)
+		for len(data) > 0 {
+			n := min(chunkSize, len(data))
+			ch <- data[:n]
+			data = data[n:]
+		}
+	}()
+	return &chanSource{ch: ch}
+}
+
+// Read implements io.Reader.
+func (c *chanSource) Read(p []byte) (int, error) {
+	if len(c.buf) == 0 {
+		chunk, ok := <-c.ch
+		if !ok {
+			return 0, io.EOF
+		}
+		c.buf = chunk
+	}
+	n := copy(p, c.buf)
+	c.buf = c.buf[n:]
+	return n, nil
 }
 
 // humanSize produces a human-friendly byte size, e.g. 1.2MB.
@@ -244,39 +408,21 @@ func cond[T any](cond bool, a, b T) T {
 	return b
 }
 
-// gCounts is the number of readers to use in various tests.
-var rdrCounts = []int{
-	1,
-	2,
-	7,
-	93,
-	17001,
-}
-
 const (
-	size0B    = 0
-	size1B    = 1
 	size9B    = 9
-	size1K    = 1537
 	size12KB  = 12289
 	size100KB = 98304
 	size786KB = 786432
 	size6MB   = 6291456
-	size50MB  = 50331649
-	size500MB = 502653184
 )
 
+// blobSizes is the sizes of the blobs that initBlobs generates.
 var blobSizes = []int{
-	size0B,
-	size1B,
 	size9B,
-	size1K,
 	size12KB,
 	size100KB,
 	size786KB,
 	size6MB,
-	size50MB,
-	size500MB,
 }
 
 // blobs is a map of blob sizes to the blob data. The blob data
