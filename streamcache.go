@@ -253,6 +253,21 @@ func (s *Stream) readSrcDirect(_ *Reader, p []byte, _ int) (n int, err error) {
 // and r is the final Reader, this method may switch r's Reader.readFn
 // to Stream.readSrcDirect, such that the remaining reads occur
 // directly against src, bypassing Stream.cache entirely.
+//
+// Test coverage note: four branches below only run when another reader
+// changes the Stream at a particular moment during this read, so tests
+// can't make them happen on every run:
+//
+//   - the "goto TOP" retry, when the write lock is held between a failed
+//     srcMu.TryLock and cMu.TryRLock;
+//   - returning fresh cache data after srcMu.TryLock fails;
+//   - returning fresh cache data after waiting in srcMu.Lock;
+//   - returning the context's cause after waiting in srcMu.Lock.
+//
+// The first two depend on another reader acting between calls that never
+// block, so no test can line them up. The concurrent tests, run with -race,
+// exercise all four, but not on every run, so reported coverage varies by a
+// few percent between runs. That is expected; see codecov.yml.
 func (s *Stream) readMain(r *Reader, p []byte, offset int) (n int, err error) {
 TOP:
 	s.cMu.RLock() // read lock
