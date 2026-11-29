@@ -352,8 +352,10 @@ TOP:
 	// reads (size, cache and readErr) are only written by readMain while it
 	// holds both the src lock, which we now hold, and the write lock; or by
 	// readFinal and readSrcDirect, which only run for the final Reader of a
-	// sealed Stream, when no other Reader can be in readMain. The other
-	// write-lock holders (NewReader, Seal, close) don't touch those fields.
+	// sealed Stream, when no other Reader can be in readMain. That relies on
+	// a Reader not being closed while its own Read is in progress, which
+	// Reader.Close documents as not allowed. The other write-lock holders
+	// (NewReader, Seal, close) don't touch those fields.
 	if s.isSatisfiedFromCache(p, offset) {
 		// There's some new stuff in the cache. Return it.
 		n, err = s.fillFromCache(p, offset)
@@ -769,6 +771,9 @@ func (r *Reader) Read(p []byte) (n int, err error) {
 //
 // Note that subsequent calls to Close are no-op and return the same result
 // as the first call.
+//
+// Close must not be called while a Read of the same Reader is in progress:
+// like Read, a Reader is not safe for concurrent use.
 func (r *Reader) Close() error {
 	r.closeOnce.Do(func() {
 		// Allocate pCloseErr before calling s.close, so that it is always
