@@ -200,6 +200,9 @@ single runner, with the difference reported by `benchstat`.
   that allow it. If shutdown depends on interrupting a blocked `Read`, close
   the source directly, via `Stream.Source`, when the source supports being
   closed during a `Read` and doing so unblocks it.
+  For the same reason, `Close` must not be called from inside the source's
+  `Read` method: it would wait (deadlock) for the `Read` that called it.
+  Before, that call returned.
 - A `Read` that is waiting for another `Reader`'s read of the source to
   finish now returns when its context is canceled. Previously it noticed
   the cancellation only once it got its turn.
