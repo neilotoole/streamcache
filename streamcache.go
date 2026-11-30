@@ -52,6 +52,15 @@ var ErrAlreadyClosed = errors.New("reader is already closed")
 // source error is reported instead. See MaxCacheSize.
 var ErrCacheLimit = errors.New("cache size limit exceeded")
 
+// ErrSourcePanic is the error that a Stream records when its source's Read
+// method panics. The panic itself is not recovered: it continues up the stack
+// of the Reader.Read that was reading from the source. But the Stream can no
+// longer know what the source has or hasn't delivered, so it enters a
+// terminal error state (see Stream.Err), and never reads from the source
+// again. Readers can still read the bytes that were cached before the panic;
+// after that, Reader.Read returns ErrSourcePanic.
+var ErrSourcePanic = errors.New("source reader panicked")
+
 // Stream mediates access to the bytes of an underlying source io.Reader.
 // Multiple callers can invoke Stream.NewReader to obtain a Reader, each of
 // which can read the full or partial contents of the source reader. Note that
@@ -63,16 +72,19 @@ type Stream struct {
 	// src is the underlying reader from which bytes are read.
 	src io.Reader
 
-	// readErr is the first (and only) error returned by src's Read method. Once
-	// readErr has been set to a non-nil value, src is never read from again.
+	// readErr is the error that put the Stream into its terminal state: the
+	// first (and only) error returned by src's Read method, or ErrCacheLimit,
+	// or ErrSourcePanic. Once readErr has been set to a non-nil value, src is
+	// never read from again.
 	readErr error
 
 	// rdrsDoneCh is closed after the Stream is sealed and the last reader is
 	// closed. See Stream.Done.
 	rdrsDoneCh chan struct{}
 
-	// srcDoneCh is closed when the underlying source reader returns an error,
-	// including io.EOF. See Stream.Filled.
+	// srcDoneCh is closed when readErr is set: when the underlying source
+	// reader returns an error, including io.EOF, or panics, or when the cache
+	// size limit is exceeded. See Stream.Filled.
 	srcDoneCh chan struct{}
 
 	// rdrs is the set of unclosed Reader instances created by Stream.NewReader,
@@ -250,8 +262,8 @@ var (
 // readSrcDirect reads directly from Stream.src. The src's size is incremented
 // as bytes are read from src, and Stream.readErr is set if src returns an
 // error.
-func (s *Stream) readSrcDirect(_ *Reader, p []byte, _ int) (n int, err error) {
-	n, err = s.src.Read(p)
+func (s *Stream) readSrcDirect(r *Reader, p []byte, _ int) (n int, err error) {
+	n, err = s.readSrc(r, p, false)
 
 	// Get the write lock before updating s's fields.
 	s.cMu.Lock()         // write lock
@@ -392,7 +404,7 @@ TOP:
 	}
 
 	// OK, this time, we're REALLY going to read from src.
-	n, err = s.readSrcLocked(p)
+	n, err = s.readSrc(r, p, true)
 	if n == 0 && err == nil {
 		// For this special case, there's no need to update the cache,
 		// so we can just return now.
@@ -451,14 +463,33 @@ func (s *Stream) lockSrc(ctx context.Context) error {
 	return s.srcMu.LockContext(ctx)
 }
 
-// readSrcLocked reads from src on behalf of readMain, which holds the src
-// lock. If src's Read panics, readSrcLocked releases the src lock before the
-// panic continues up the stack: otherwise the lock would be held forever, and
-// every other reader that needs src would wait forever in readMain.
-func (s *Stream) readSrcLocked(p []byte) (n int, err error) {
+// readSrc reads from src on behalf of r. Every read of src goes through it.
+// If srcLocked is true, the caller holds the src lock.
+//
+// If src's Read panics, readSrc doesn't recover the panic, which continues up
+// the stack. But before it does, readSrc puts the Stream into its terminal
+// state, with ErrSourcePanic: the Stream can't know what src did before it
+// panicked, so reading from src again could silently skip bytes. And, if
+// srcLocked is true, readSrc releases the src lock: otherwise the lock would
+// be held forever, and every other reader that needs src would wait forever
+// in readMain.
+func (s *Stream) readSrc(r *Reader, p []byte, srcLocked bool) (n int, err error) {
 	panicking := true
 	defer func() {
-		if panicking {
+		if !panicking {
+			return
+		}
+
+		// The panic is passing through Reader.Read, which therefore
+		// doesn't get to record the error for r, so we do it here.
+		r.readErr = ErrSourcePanic
+
+		s.cMu.Lock() // write lock
+		s.readErr = ErrSourcePanic
+		close(s.srcDoneCh)
+		s.cMu.Unlock() // write unlock
+
+		if srcLocked {
 			s.srcMu.Unlock() // src unlock
 		}
 	}()
@@ -535,7 +566,7 @@ func (s *Stream) readFinal(r *Reader, p []byte, offset int) (n int, err error) {
 		r.readFn = s.readSrcDirect
 
 		// We don't need to get the src lock, because this is the final reader.
-		n, err = s.src.Read(p)
+		n, err = s.readSrc(r, p, false)
 
 		// Because we're updating s's fields, we need to get the write lock.
 		s.cMu.Lock() // write lock
@@ -603,9 +634,9 @@ func (s *Stream) Done() <-chan struct{} {
 
 // Filled returns a channel that is closed when the underlying source reader
 // returns an error, including io.EOF, or when the cache size limit configured
-// via MaxCacheSize is exceeded. If the source reader returns an error, it is
-// never read from again. If the source reader does not return an error and the
-// cache size limit is not exceeded, this channel is never closed.
+// via MaxCacheSize is exceeded, or when the source reader's Read method
+// panics (see ErrSourcePanic). In each case the source reader is never read
+// from again. If none of those happens, this channel is never closed.
 //
 // See also: Stream.Done.
 func (s *Stream) Filled() <-chan struct{} {
@@ -623,11 +654,12 @@ func (s *Stream) Size() int {
 }
 
 // Total blocks until the Stream reaches a terminal state — the source is fully
-// read (io.EOF), the source returns a non-EOF error, or the cache size limit
-// (see MaxCacheSize) is exceeded — and returns the number of bytes read from the
-// source so far, along with any terminal error other than io.EOF. When the
-// cache size limit is what ended the stream, the returned size may be less than
-// the source's full length. If ctx is cancelled, zero and the context's cause
+// read (io.EOF), the source returns a non-EOF error, the cache size limit
+// (see MaxCacheSize) is exceeded, or the source's Read method panics (see
+// ErrSourcePanic) — and returns the number of bytes read from the source so
+// far, along with any terminal error other than io.EOF. When the cache size
+// limit or a panic is what ended the stream, the returned size may be less
+// than the source's full length. If ctx is cancelled, zero and the context's cause
 // error (per context.Cause) are returned. If the source returned a non-EOF
 // error, that error and the number of bytes read are returned.
 //
@@ -660,7 +692,7 @@ func (s *Stream) Total(ctx context.Context) (size int, err error) {
 // Err returns the first error (if any) that put the Stream into its terminal
 // state: an error returned by the underlying source reader (which may be
 // io.EOF), or ErrCacheLimit if the cache size limit (see MaxCacheSize) was
-// exceeded. Once the Stream is terminal, the source is never read from again,
+// exceeded, or ErrSourcePanic if the source reader's Read method panicked. Once the Stream is terminal, the source is never read from again,
 // and the channel returned by Stream.Filled is closed.
 func (s *Stream) Err() error {
 	s.cMu.RLock()         // read lock

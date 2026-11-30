@@ -488,40 +488,121 @@ func TestClose_AfterSourceReadPanics(t *testing.T) {
 	require.NoError(t, waitFor(t, goClose(a), "Close to return"))
 }
 
-// panicOnceSource is an io.Reader whose first Read panics. Later calls read
-// from r.
-type panicOnceSource struct {
-	r        io.Reader
-	panicked atomic.Bool
+// panicOnNthSource is an io.Reader whose nth call to Read panics. Its other
+// calls read from r.
+type panicOnNthSource struct {
+	r     io.Reader
+	nth   int32
+	calls atomic.Int32
 }
 
-func (p *panicOnceSource) Read(b []byte) (int, error) {
-	if p.panicked.CompareAndSwap(false, true) {
+func (p *panicOnNthSource) Read(b []byte) (int, error) {
+	if p.calls.Add(1) == p.nth {
 		panic("source read panic")
 	}
 	return p.r.Read(b)
 }
 
-// TestRead_SourcePanics_OtherReaderUnaffected verifies that when the
-// source's Read panics during one Reader's Read, another Reader of the same
-// Stream can still read, and be closed.
-func TestRead_SourcePanics_OtherReaderUnaffected(t *testing.T) {
+// requireSourcePanicState verifies that s is in the terminal state that a
+// panic in its source's Read puts it in, having read wantSize bytes from the
+// source in wantCalls calls to its Read.
+func requireSourcePanicState(t *testing.T, s *streamcache.Stream, src *panicOnNthSource,
+	wantSize, wantCalls int,
+) {
+	t.Helper()
+	require.ErrorIs(t, s.Err(), streamcache.ErrSourcePanic)
+	requireTake(t, s.Filled(), "Filled should be closed after the source's Read panics")
+	size, err := s.Total(context.Background())
+	require.ErrorIs(t, err, streamcache.ErrSourcePanic)
+	assert.Equal(t, wantSize, size)
+	assert.Equal(t, wantCalls, int(src.calls.Load()), "the source must not be read again after it panics")
+}
+
+// TestRead_SourcePanics_StreamFails verifies that when the source's Read
+// panics during one Reader's Read, the Stream enters a terminal error state,
+// and doesn't read from the source again: the Stream can't know what the
+// source did before it panicked, so reading on could silently skip bytes.
+// Another Reader gets the bytes cached before the panic, and then
+// ErrSourcePanic. It doesn't wait forever for the source, and it can be
+// closed.
+func TestRead_SourcePanics_StreamFails(t *testing.T) {
 	t.Parallel()
 
-	s := streamcache.New(&panicOnceSource{r: strings.NewReader(gatedData)})
+	src := &panicOnNthSource{r: strings.NewReader(gatedData), nth: 2}
+	s := streamcache.New(src)
 	a := s.NewReader(context.Background())
 	b := s.NewReader(context.Background())
 
+	// A's first Read caches "AAAA". Its second panics in the source.
+	gotA := waitFor(t, goRead(a), "A's first Read to return")
+	require.NoError(t, gotA.err)
+	require.Equal(t, "AAAA", gotA.data)
 	require.PanicsWithValue(t, "source read panic", func() {
 		_, _ = a.Read(make([]byte, gatedChunk))
 	})
 
+	requireSourcePanicState(t, s, src, gatedChunk, 2)
+
+	// B gets what was cached, along with the error.
 	gotB := waitFor(t, goRead(b), "B's Read to return")
-	require.NoError(t, gotB.err)
+	require.ErrorIs(t, gotB.err, streamcache.ErrSourcePanic)
 	assert.Equal(t, "AAAA", gotB.data)
+
+	// A's later Reads get the error too.
+	gotA = waitFor(t, goRead(a), "A's Read after the panic to return")
+	require.ErrorIs(t, gotA.err, streamcache.ErrSourcePanic)
+	assert.Empty(t, gotA.data)
 
 	require.NoError(t, waitFor(t, goClose(b), "B's Close to return"))
 	require.NoError(t, waitFor(t, goClose(a), "A's Close to return"))
+	requireSourcePanicState(t, s, src, gatedChunk, 2)
+}
+
+// TestRead_SourcePanics_FinalReader verifies that the Stream also enters its
+// terminal error state when the source's Read panics while the final Reader
+// of a sealed Stream is reading directly from the source: on its first
+// direct read, and on a later one.
+func TestRead_SourcePanics_FinalReader(t *testing.T) {
+	t.Parallel()
+
+	testCases := []struct {
+		name     string
+		nth      int32
+		wantSize int
+	}{
+		{name: "first_direct_read", nth: 1, wantSize: 0},
+		{name: "later_direct_read", nth: 2, wantSize: gatedChunk},
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+
+			src := &panicOnNthSource{r: strings.NewReader(gatedData), nth: tc.nth}
+			s := streamcache.New(src)
+			a := s.NewReader(context.Background())
+			s.Seal()
+
+			for range tc.nth - 1 {
+				gotA := waitFor(t, goRead(a), "A's Read to return")
+				require.NoError(t, gotA.err)
+				require.Equal(t, "AAAA", gotA.data)
+			}
+			require.PanicsWithValue(t, "source read panic", func() {
+				_, _ = a.Read(make([]byte, gatedChunk))
+			})
+
+			requireSourcePanicState(t, s, src, tc.wantSize, int(tc.nth))
+
+			gotA := waitFor(t, goRead(a), "A's Read after the panic to return")
+			require.ErrorIs(t, gotA.err, streamcache.ErrSourcePanic)
+			assert.Empty(t, gotA.data)
+
+			require.NoError(t, waitFor(t, goClose(a), "A's Close to return"))
+			requireTake(t, s.Done())
+			requireSourcePanicState(t, s, src, tc.wantSize, int(tc.nth))
+		})
+	}
 }
 
 // closeFuncSource is an io.ReadCloser whose Close invokes closeFn.

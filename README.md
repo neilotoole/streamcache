@@ -177,6 +177,12 @@ single runner, with the difference reported by `benchstat`.
 
 ### Unreleased
 
+#### Added
+
+- `ErrSourcePanic`, the error a `Stream` records, and its readers then
+  receive, when the source's `Read` panics. `Stream.Err`, `Stream.Total` and
+  `Stream.Filled` treat it like any other terminal error.
+
 #### Changed
 
 - Upgraded [`fifomu`](https://github.com/neilotoole/fifomu) from v0.2.0 to
@@ -211,8 +217,10 @@ single runner, with the difference reported by `benchstat`.
   `Stream.Source` docs for how to avoid or end the wait.
   ([#24](https://github.com/neilotoole/streamcache/issues/24))
 - If the source's `Read` panicked, every other `Reader` of the `Stream` that
-  then needed the source waited forever. The `Stream` now releases its lock
-  on the source when that happens.
+  then needed the source waited forever. The panic still reaches the caller
+  of the `Read` that was reading the source, but the `Stream` now fails with
+  the new `ErrSourcePanic`: readers get the bytes cached before the panic,
+  then that error, and the source is not read again.
 - A closed `Reader` could stay referenced from the spare capacity of the
   `Stream`'s internal list of readers, so it couldn't be garbage collected
   until the `Stream` was. Removing a reader now clears that slot.
