@@ -181,7 +181,20 @@
   document.title = title;
   document.getElementById('title').textContent = title;
 
-  const groups = Object.keys(data.entries).map(function (g) { return parseGroup(g, data.entries[g]); });
+  // The action appends each run in the order its job finished, which isn't
+  // commit order when the bench jobs of two close merges overlap. Sort by the
+  // commit's timestamp, falling back to the run's date, so the last point is
+  // the newest commit.
+  function runTime(run) {
+    const t = run.commit ? Date.parse(run.commit.timestamp) : NaN;
+    return Number.isFinite(t) ? t : run.date;
+  }
+  const groups = Object.keys(data.entries).map(function (g) {
+    const runs = data.entries[g].slice().sort(function (a, b) {
+      return runTime(a) - runTime(b) || a.date - b.date;
+    });
+    return parseGroup(g, runs);
+  });
   const firstFamily = groups.length && groups[0].families.length ? groups[0].families[0].name : '';
   if (firstFamily) document.getElementById('filter').placeholder = 'e.g. ' + firstFamily;
 
