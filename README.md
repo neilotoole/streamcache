@@ -175,7 +175,7 @@ single runner, with the difference reported by `benchstat`.
 
 ## Changelog
 
-### Unreleased
+### v0.5.0 - 2026-11-29
 
 #### Changed
 
@@ -184,18 +184,23 @@ single runner, with the difference reported by `benchstat`.
   source-read lock was already FIFO for readers waiting in its queue; v0.3.0
   fixes a reader's place in line as soon as it asks for the lock, rather than
   when it joins the queue, so another reader can no longer get ahead of it in
-  that brief window. The API is unchanged.
+  that brief window. The API is unchanged. In benchmarks the upgrade made no
+  significant difference to speed; each `Stream` takes 16 bytes more memory.
+  ([#18](https://github.com/neilotoole/streamcache/pull/18))
 - `Reader.Close` now documents that it must not be called while a `Read` of
   the same `Reader` is in progress: like `Read`, a `Reader` is not safe for
   concurrent use. This was never supported; see
   [#24](https://github.com/neilotoole/streamcache/issues/24) for what goes
   wrong and the options for supporting it.
+  ([#23](https://github.com/neilotoole/streamcache/pull/23))
 
 #### Fixed
 
 - A closed `Reader` could stay referenced from the spare capacity of the
   `Stream`'s internal list of readers, so it couldn't be garbage collected
-  until the `Stream` was. Removing a reader now clears that slot.
+  until the `Stream` was. Removing a reader now clears that slot, which adds
+  a few nanoseconds to `Reader.Close`.
+  ([#23](https://github.com/neilotoole/streamcache/pull/23))
 
 ### v0.4.0 - 2026-05-25
 
