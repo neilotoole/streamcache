@@ -9,9 +9,15 @@ on:
 permissions:
   contents: read
 
-# Cancel superseded runs on the same ref (e.g. rapid pushes to a PR branch).
+# Cancel superseded runs on the same PR (e.g. rapid pushes to its branch).
+# Each push to master gets its own group, keyed by commit, so master runs
+# never share one. In a shared group GitHub replaces a pending run when a
+# newer one arrives, even with cancel-in-progress off, which would drop a
+# merge commit's test result and benchmark data point. The bench jobs of
+# close merges can then run at the same time; github-action-benchmark
+# fetches benchmark-data and retries its push if another run got there first.
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
+  group: ${{ github.workflow }}-${{ github.event_name == 'pull_request' && github.ref || github.sha }}
   cancel-in-progress: true
 
 # Use bash on every runner (incl. Windows, where it ships via Git Bash) so
@@ -22,8 +28,9 @@ defaults:
     shell: bash
 
 # Go versions: build-test runs on the oldest supported Go and the current
-# one. Every other job uses `stable`, the current release. They don't read
-# the version from go.mod, because a `go 1.N.0` line would pin them to that
+# one. Lint runs on the Go minor its golangci-lint release was built with.
+# Every other job uses `stable`, the current release. They don't read the
+# version from go.mod, because a `go 1.N.0` line would pin them to that
 # exact patch release instead of the latest 1.N.x.
 jobs:
   lint:
@@ -31,15 +38,20 @@ jobs:
     steps:
       - uses: actions/checkout@v7
 
+      # Not `stable`: a golangci-lint binary may fail to load the standard
+      # library of a Go minor newer than the one it was built with, which
+      # would break lint on every PR the day a new Go minor became stable.
+      # Bump this together with the golangci-lint version below.
       - uses: actions/setup-go@v7
         with:
-          go-version: stable
+          go-version: '1.27'
 
       - name: Lint
         uses: golangci/golangci-lint-action@v9
         with:
           # Dependabot does not track this input: bump it by hand, and
-          # keep it in step with the version used locally.
+          # keep it in step with the version used locally. v2.15.0 is
+          # built with Go 1.27.
           version: v2.15.0
 
   build-test:
@@ -111,8 +123,11 @@ jobs:
       # Regression alerts are off: consecutive runs often land on different
       # CPU models, which makes unchanged code look several times slower.
       # Regressions are caught at PR time by bench-compare.
+      # Pinned to a commit, not the movable v1 tag: this job has write
+      # access to the repo, so a repointed tag must not change what runs.
+      # Dependabot updates the SHA and the version comment.
       - name: Store benchmark result
-        uses: benchmark-action/github-action-benchmark@v1
+        uses: benchmark-action/github-action-benchmark@4322e5726e6334590d251fc4f92bec0efafc45dc # v1.22.2
         with:
           name: streamcache benchmarks
           tool: go
@@ -142,18 +157,23 @@ jobs:
       # difference significant at its default confidence level.
       ROUNDS: 6
     steps:
-      # Check out the PR's head commit explicitly. The default for a
-      # pull_request event is a merge of the head into the base, which
-      # is not the commit the summary below names.
+      # Head is the PR's test merge commit (the default checkout for a
+      # pull_request event, and what build-test runs), and base is that
+      # commit's first parent: the base branch as the PR would merge into
+      # it. The two differ by exactly the PR's changes. Comparing the PR's
+      # own head commit instead would also count every change made on the
+      # base branch since the PR branched, reversed, against the PR.
       - uses: actions/checkout@v7
         with:
-          ref: ${{ github.event.pull_request.head.sha }}
+          fetch-depth: 2
           path: head
 
-      - uses: actions/checkout@v7
-        with:
-          ref: ${{ github.event.pull_request.base.sha }}
-          path: base
+      - name: Check out base (first parent of the merge commit)
+        id: commits
+        run: |
+          git -C head worktree add --detach ../base HEAD^1
+          echo "base=$(git -C head rev-parse HEAD^1)" >> "$GITHUB_OUTPUT"
+          echo "merge=$(git -C head rev-parse HEAD)" >> "$GITHUB_OUTPUT"
 
       - uses: actions/setup-go@v7
         with:
@@ -178,11 +198,13 @@ jobs:
 
       - name: Compare with benchstat
         run: |
-          go install golang.org/x/perf/cmd/benchstat@latest
+          # Pinned, so a change upstream can't alter results unannounced.
+          # golang.org/x/perf has no tagged releases; bump this by hand.
+          go install golang.org/x/perf/cmd/benchstat@v0.0.0-20261117185222-4febdb082b2c
           {
             echo '### Benchmarks: base vs. head, same runner'
             echo
-            echo "Base \`${{ github.event.pull_request.base.sha }}\`, head \`${{ github.event.pull_request.head.sha }}\`, $ROUNDS interleaved rounds each."
+            echo "Base \`${{ steps.commits.outputs.base }}\`; head \`${{ steps.commits.outputs.merge }}\`, which merges PR head \`${{ github.event.pull_request.head.sha }}\` into base. $ROUNDS interleaved rounds each."
             echo
             echo '```'
             benchstat base=base.txt head=head.txt

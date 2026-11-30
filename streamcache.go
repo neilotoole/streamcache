@@ -36,6 +36,7 @@ import (
 	"context"
 	"errors"
 	"io"
+	"slices"
 	"sync"
 
 	"github.com/neilotoole/fifomu"
@@ -74,10 +75,9 @@ type Stream struct {
 	// including io.EOF. See Stream.Filled.
 	srcDoneCh chan struct{}
 
-	// rdrs is the set of unclosed Reader instances created by Stream.NewReader.
-	// When a Reader is closed, it is removed from this slice. Note that the
-	// element order may not match the Reader creation order, as the slice may
-	// be reordered by removeElement during Stream.close.
+	// rdrs is the set of unclosed Reader instances created by Stream.NewReader,
+	// in creation order. When a Reader is closed, it is removed from this
+	// slice by removeElement, which preserves the order of the others.
 	rdrs []*Reader
 
 	// cache holds the accumulated bytes read from src. It is nilled when the
@@ -86,16 +86,19 @@ type Stream struct {
 
 	// srcMu guards concurrent access to reading from src. Note that it is not
 	// an instance of sync.Mutex, but instead fifomu.Mutex, which grants the
-	// lock strictly in the order that callers arrive. This is important in
+	// lock in the order that callers arrive. This is important in
 	// Stream.readMain because, as implemented, a reader could otherwise get
 	// the src lock on repeated calls, starving the other readers, which is a
 	// big problem if that greedy reader blocks on reading from src.
 	//
 	// readMain first tries srcMu.TryLock, and only falls back to srcMu.Lock
-	// when that fails. As of fifomu v0.3.0, TryLock fails if another caller
-	// has already taken its place in line in Lock, so this fast path can't
-	// jump the queue either. Most likely our use of locks could be improved
-	// to avoid relying on FIFO order at all, but that's where we're at today.
+	// when that fails. fifomu's TryLock fails while other callers are waiting
+	// for the lock, so this fast path doesn't jump the queue. Since fifomu
+	// v0.3.0, a caller's place in line is also fixed as soon as it calls
+	// Lock, rather than when it joins the wait queue, which closes a brief
+	// window in which another caller could get ahead of it. Most likely our
+	// use of locks could be improved to avoid relying on FIFO order at all,
+	// but that's where we're at today.
 	srcMu fifomu.Mutex
 
 	// size is the count of bytes read from src.
@@ -262,8 +265,9 @@ func (s *Stream) readSrcDirect(_ *Reader, p []byte, _ int) (n int, err error) {
 // changes the Stream at a particular moment during this read, so tests
 // can't make them happen on every run:
 //
-//   - the "goto TOP" retry, when the write lock is held between a failed
-//     srcMu.TryLock and cMu.TryRLock;
+//   - the "goto TOP" retry, when cMu.TryRLock fails after a failed
+//     srcMu.TryLock, because a writer holds or is waiting for cMu: a reader
+//     updating the cache, or a call to NewReader, Seal or Close;
 //   - returning fresh cache data after srcMu.TryLock fails;
 //   - returning fresh cache data after waiting in srcMu.Lock;
 //   - returning the context's cause after waiting in srcMu.Lock.
@@ -310,11 +314,11 @@ TOP:
 		// reader holds src lock.
 
 		if !s.cMu.TryRLock() { // try read lock
-			// We couldn't get the read lock, because another reader
-			// is updating the cache after having read from src, and thus
-			// has the write lock. There's only a tiny window where the
-			// write lock is held, so our naive strategy here is to just
-			// go back to the top.
+			// We couldn't get the read lock, because a writer holds or
+			// is waiting for cMu: another reader updating the cache after
+			// reading from src, or a call to NewReader, Seal or Close.
+			// Rather than wait here, go back to the top, which takes the
+			// read lock with a blocking RLock.
 			goto TOP
 		}
 
@@ -344,9 +348,14 @@ TOP:
 	// that another reader has since updated the cache, so we check again,
 	// and also check if a read error has occurred.
 
-	// We don't need to acquire the read lock, because we already have the
-	// src lock, and only the src lock holder ever acquires the write lock,
-	// so it's safe to proceed.
+	// We don't need the read lock to check the cache here. The fields this
+	// reads (size, cache and readErr) are only written by readMain while it
+	// holds both the src lock, which we now hold, and the write lock; or by
+	// readFinal and readSrcDirect, which only run for the final Reader of a
+	// sealed Stream, when no other Reader can be in readMain. That relies on
+	// a Reader not being closed while its own Read is in progress, which
+	// Reader.Close documents as not allowed. The other write-lock holders
+	// (NewReader, Seal, close) don't touch those fields.
 	if s.isSatisfiedFromCache(p, offset) {
 		// There's some new stuff in the cache. Return it.
 		n, err = s.fillFromCache(p, offset)
@@ -762,6 +771,9 @@ func (r *Reader) Read(p []byte) (n int, err error) {
 //
 // Note that subsequent calls to Close are no-op and return the same result
 // as the first call.
+//
+// Close must not be called while a Read of the same Reader is in progress:
+// like Read, a Reader is not safe for concurrent use.
 func (r *Reader) Close() error {
 	r.closeOnce.Do(func() {
 		// Allocate pCloseErr before calling s.close, so that it is always
@@ -777,15 +789,13 @@ func (r *Reader) Close() error {
 	return *r.pCloseErr
 }
 
-// removeElement returns a (possibly new) slice that contains the
-// elements of a without the first occurrence of v.
-// Element order may not be preserved.
+// removeElement returns a with the first occurrence of v removed, preserving
+// the order of the other elements. It modifies a in place, and clears the
+// element vacated at the end of a, so that a's backing array doesn't keep
+// the removed element (or a duplicate pointer) reachable.
 func removeElement[T any](a []*T, v *T) []*T {
-	// https://stackoverflow.com/a/37335777/6004734
-	for i := range a {
-		if a[i] == v {
-			return append(a[:i], a[i+1:]...)
-		}
+	if i := slices.Index(a, v); i >= 0 {
+		return slices.Delete(a, i, i+1)
 	}
 	return a
 }

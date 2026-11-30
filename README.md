@@ -153,9 +153,11 @@ To run the benchmarks and summarize them:
 go test -bench . -benchmem -run='^$' -count=10 | benchstat -
 ```
 
-`BenchmarkSlowSource` is the one to watch for locking changes: its source
-blocks on every read, so readers queue for the source lock or catch up from
-the cache while another reader waits on the source.
+`BenchmarkSlowSource` reads from a source that hands over its data in chunks
+over an unbuffered channel, so a read that needs the next chunk waits for it.
+Readers contend for the source lock and catch up from the cache while another
+reader waits on the source. It measures end-to-end throughput under that
+contention, not the fairness of the lock.
 
 CI runs the benchmarks on every push to `master` and charts them at
 [neilotoole.github.io/streamcache/dev/bench](https://neilotoole.github.io/streamcache/dev/bench/).
@@ -178,9 +180,22 @@ single runner, with the difference reported by `benchstat`.
 #### Changed
 
 - Upgraded [`fifomu`](https://github.com/neilotoole/fifomu) from v0.2.0 to
-  [v0.3.0](https://github.com/neilotoole/fifomu/releases/tag/v0.3.0), which
-  makes the source-read lock strictly FIFO: a reader can no longer take the
-  lock ahead of a reader already waiting for it. The API is unchanged.
+  [v0.3.0](https://github.com/neilotoole/fifomu/releases/tag/v0.3.0). The
+  source-read lock was already FIFO for readers waiting in its queue; v0.3.0
+  fixes a reader's place in line as soon as it asks for the lock, rather than
+  when it joins the queue, so another reader can no longer get ahead of it in
+  that brief window. The API is unchanged.
+- `Reader.Close` now documents that it must not be called while a `Read` of
+  the same `Reader` is in progress: like `Read`, a `Reader` is not safe for
+  concurrent use. This was never supported; see
+  [#24](https://github.com/neilotoole/streamcache/issues/24) for what goes
+  wrong and the options for supporting it.
+
+#### Fixed
+
+- A closed `Reader` could stay referenced from the spare capacity of the
+  `Stream`'s internal list of readers, so it couldn't be garbage collected
+  until the `Stream` was. Removing a reader now clears that slot.
 
 ### v0.4.0 - 2026-05-25
 
