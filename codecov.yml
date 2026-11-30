@@ -10,7 +10,7 @@ ignore:
 
 # Four branches in Stream.readMain only run when goroutines interleave in a
 # particular way, so whether a given CI run covers them is down to timing
-# (see the comment on readMain). Together they are 9 of the package's 150
+# (see the comment on readMain). Together they are 9 of the package's 149
 # statements, 6%. The threshold lets coverage vary by that much without
 # counting as a drop.
 coverage:

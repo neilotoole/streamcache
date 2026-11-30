@@ -212,11 +212,14 @@ func TestStream_File_Concurrent_SealLate(t *testing.T) {
 	require.NoError(t, err)
 
 	s := streamcache.New(f)
+	// Wait on wg, not s.Done, before returning: Done is closed inside the
+	// final r.Close, before that goroutine's assert on Close's result runs.
+	var wg sync.WaitGroup
 	for i := 0; i < numG; i++ {
 		r := s.NewReader(ctx)
 		require.NoError(t, err)
 
-		go func(r *streamcache.Reader) {
+		wg.Go(func() {
 			defer func() { assert.NoError(t, r.Close()) }()
 
 			sleepJitter()
@@ -226,14 +229,15 @@ func TestStream_File_Concurrent_SealLate(t *testing.T) {
 			assert.Equal(t, string(wantData), string(gotData))
 			assertTake(t, s.Filled())
 			assertTotal(t, s, wantSize)
-		}(r)
+		})
 	}
 
 	requireNoTake(t, s.Done())
 
 	s.Seal()
 
-	<-s.Done()
+	wg.Wait()
+	requireTake(t, s.Done())
 
 	require.Equal(t, wantSize, s.Size())
 	requireTotal(t, s, wantSize)
@@ -264,8 +268,11 @@ func TestStream_File_Concurrent_SealMiddle(t *testing.T) {
 	// This time, we'll seal in the middle of the reads.
 	sealOnce := &sync.Once{}
 
-	for i := range rdrs {
-		go func(i int, r *streamcache.Reader) {
+	// Wait on wg, not s.Done, before returning: Done is closed inside the
+	// final r.Close, before that goroutine's assert on Close's result runs.
+	var wg sync.WaitGroup
+	for i, r := range rdrs {
+		wg.Go(func() {
 			defer func() {
 				assert.NoError(t, r.Close())
 			}()
@@ -288,11 +295,12 @@ func TestStream_File_Concurrent_SealMiddle(t *testing.T) {
 			assertTake(t, s.Filled())
 
 			assert.Equal(t, string(wantData), string(gotData))
-		}(i, rdrs[i])
+		})
 	}
 
-	t.Logf("Waiting on <-s.Done()")
-	<-s.Done()
+	t.Logf("Waiting for readers")
+	wg.Wait()
+	requireTake(t, s.Done())
 
 	assert.NoError(t, err)
 	require.Equal(t, wantSize, s.Size())
