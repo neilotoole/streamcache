@@ -728,24 +728,35 @@ func (s *Stream) Sealed() bool {
 
 // close is invoked by Reader.Close to close itself. If the Stream
 // is sealed and r is the final unclosed reader, this method closes
-// the src reader, if it implements io.Closer.
+// the src reader, if it implements io.Closer, and then closes the
+// channel returned by Stream.Done.
 func (s *Stream) close(r *Reader) error {
-	s.cMu.Lock()         // write lock
-	defer s.cMu.Unlock() // write unlock
-
+	s.cMu.Lock() // write lock
 	s.rdrs = removeElement(s.rdrs, r)
+	// r is the final reader if it was the last one registered with a sealed
+	// Stream. That can only be so once: a sealed Stream gets no new readers,
+	// and Reader.Close gets here at most once per reader.
+	final := s.sealed && len(s.rdrs) == 0
+	s.cMu.Unlock() // write unlock
 
-	if !s.sealed {
+	if !final {
 		return nil
 	}
 
-	if len(s.rdrs) == 0 {
-		defer close(s.rdrsDoneCh)
-		// r is last Reader, so we can close the source
-		// reader, if it implements io.Closer.
-		if rc, ok := s.src.(io.Closer); ok {
-			return rc.Close()
-		}
+	// The write lock is deliberately not held from here on. The source's Close
+	// is the caller's code: it may take a long time, during which the Stream's
+	// other methods shouldn't have to wait; and it may itself call those
+	// methods, which would then wait forever for a lock held by its own
+	// caller.
+	//
+	// Nothing else is using the source: every reader is closed, and
+	// Reader.Close waits for a Read that is in progress before it gets here.
+
+	// Done is closed once the source is, even if the source's Close panics.
+	defer close(s.rdrsDoneCh)
+
+	if rc, ok := s.src.(io.Closer); ok {
+		return rc.Close()
 	}
 
 	return nil
@@ -871,6 +882,19 @@ func (r *Reader) Read(p []byte) (n int, err error) {
 //
 // If you don't want the source to be closed, wrap it via io.NopCloser before
 // passing it to streamcache.New.
+//
+// The Stream doesn't hold its own lock while the source's Close method runs.
+// So Stream.Size, Stream.Err and Stream.Sealed don't wait for the source's
+// Close, however long it takes, and the source's Close may itself call them.
+// The source's Close can still block itself, though. In particular:
+//
+//   - It must not wait for the channel returned by Stream.Done, which isn't
+//     closed until the source's Close has returned.
+//   - It must not call Close on the Reader that is being closed: that call
+//     would wait forever for the Close that is calling it.
+//   - Stream.Total waits there as it does anywhere, until the Stream reaches
+//     a terminal state. If the source wasn't read to its end, that never
+//     happens, so Total returns only when its own context is canceled.
 //
 // The Close operation proceeds even if the non-nil context provided to
 // Stream.NewReader is cancelled. That is to say, Reader.Close ignores context.
