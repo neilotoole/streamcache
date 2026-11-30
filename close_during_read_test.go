@@ -353,6 +353,10 @@ func TestRead_QueuedForSource_ContextCanceled(t *testing.T) {
 	require.Eventually(t, func() bool { return streamcache.ReaderReading(b) },
 		waitTimeout, time.Millisecond, "B's Read should be in progress")
 
+	// Give B's Read time to get past its first check of the context, and
+	// to start waiting for the source: that wait is what this test is about.
+	requireBlocked(t, bRead, "B's Read, which is queued behind A's")
+
 	errCanceled := errors.New("b is no longer needed")
 	cancelB(errCanceled)
 
@@ -556,6 +560,64 @@ func TestRead_SourcePanics_StreamFails(t *testing.T) {
 	require.NoError(t, waitFor(t, goClose(b), "B's Close to return"))
 	require.NoError(t, waitFor(t, goClose(a), "A's Close to return"))
 	requireSourcePanicState(t, s, src, gatedChunk, 2)
+}
+
+// gatedPanicSource is an io.Reader whose Read reports that it has started (on
+// entered), waits to be released, and then panics.
+type gatedPanicSource struct {
+	entered chan struct{}
+	release chan struct{}
+}
+
+func (g *gatedPanicSource) Read([]byte) (int, error) {
+	g.entered <- struct{}{}
+	<-g.release
+	panic("source read panic")
+}
+
+// TestRead_SourcePanics_QueuedReaderIsReleased verifies that when the
+// source's Read panics, a Reader that was already waiting for the source is
+// released: its Read returns ErrSourcePanic, and it can be closed. That
+// depends on the Stream giving up its lock on the source as the panic passes
+// through.
+func TestRead_SourcePanics_QueuedReaderIsReleased(t *testing.T) {
+	t.Parallel()
+
+	src := &gatedPanicSource{entered: make(chan struct{}, 1), release: make(chan struct{})}
+	var releaseOnce sync.Once
+	release := func() { releaseOnce.Do(func() { close(src.release) }) }
+	t.Cleanup(release)
+
+	s := streamcache.New(src)
+	a := s.NewReader(context.Background())
+	b := s.NewReader(context.Background())
+
+	// A's Read blocks in the source, and will panic when released. It runs
+	// on its own goroutine, which reports the value it panicked with.
+	aPanicked := make(chan any, 1)
+	go func() {
+		defer func() { aPanicked <- recover() }()
+		_, _ = a.Read(make([]byte, gatedChunk))
+	}()
+	waitFor(t, src.entered, "A's Read to reach the source")
+
+	// B's Read queues for the source, which A holds.
+	bRead := goRead(b)
+	require.Eventually(t, func() bool { return streamcache.ReaderReading(b) },
+		waitTimeout, time.Millisecond, "B's Read should be in progress")
+	requireBlocked(t, bRead, "B's Read, which is queued behind A's")
+
+	release()
+
+	require.Equal(t, "source read panic", waitFor(t, aPanicked, "A's Read to panic"))
+
+	gotB := waitFor(t, bRead, "B's Read to return after the source panicked")
+	require.ErrorIs(t, gotB.err, streamcache.ErrSourcePanic)
+	assert.Empty(t, gotB.data)
+	require.ErrorIs(t, s.Err(), streamcache.ErrSourcePanic)
+
+	require.NoError(t, waitFor(t, goClose(b), "B's Close to return"))
+	require.NoError(t, waitFor(t, goClose(a), "A's Close to return"))
 }
 
 // TestRead_SourcePanics_FinalReader verifies that the Stream also enters its

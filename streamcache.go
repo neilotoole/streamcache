@@ -103,8 +103,8 @@ type Stream struct {
 	// the src lock on repeated calls, starving the other readers, which is a
 	// big problem if that greedy reader blocks on reading from src.
 	//
-	// readMain first tries srcMu.TryLock, and only falls back to srcMu.Lock
-	// when that fails. fifomu's TryLock fails while other callers are waiting
+	// readMain first tries srcMu.TryLock, and only falls back to a blocking
+	// wait for the lock (see lockSrc) when that fails. fifomu's TryLock fails while other callers are waiting
 	// for the lock, so this fast path doesn't jump the queue. Since fifomu
 	// v0.3.0, a caller's place in line is also fixed as soon as it calls
 	// Lock, rather than when it joins the wait queue, which closes a brief
@@ -762,10 +762,11 @@ type Reader struct {
 	// Note that Reader.Close ignores ctx.
 	ctx context.Context
 
-	// readErr is set by Reader.Read when an error is returned
-	// from the source, and its non-nil value is returned by
-	// subsequent calls to Read. That is to say: the same non-nil
-	// read error is returned every time.
+	// readErr is the error that ended this Reader's reading: an error
+	// returned by Reader.Read (the source's error, or ErrCacheLimit), or
+	// ErrSourcePanic if the source panicked during a Read of this Reader.
+	// Its non-nil value is returned by subsequent calls to Read. That is
+	// to say: the same non-nil read error is returned every time.
 	readErr error
 
 	// s is the Reader's parent Stream.
@@ -808,11 +809,13 @@ type Reader struct {
 // that is itself reading from the Stream source blocks for as long as the
 // source does, whatever happens to the context.
 //
-// If a previous invocation of Read returned an error from the source, that
-// error is returned. If this reader has already been closed via Reader.Close,
-// Read will return ErrAlreadyClosed. These are checked in that order, after
-// the context: a closed Reader whose context is canceled returns the
-// context's error.
+// If a previous invocation of Read failed, the same error is returned. That
+// is the error it returned, which may be the source's error or ErrCacheLimit;
+// or ErrSourcePanic, if the source's Read panicked during it. If this reader
+// has already been closed via Reader.Close, Read will return ErrAlreadyClosed.
+// These are checked in that order, after the context. So a closed Reader
+// whose context is canceled returns the context's error, and a closed Reader
+// whose earlier Read failed returns that failure, not ErrAlreadyClosed.
 //
 // Otherwise Read reads from Stream, which may return bytes from Stream's cache
 // or new bytes from the source, or a combination of both. Note in particular
