@@ -173,6 +173,32 @@ func requireBlocked[T any](tb testing.TB, ch <-chan T, what string) {
 	}
 }
 
+// queueSignalContext is a context.Context that reports when a Reader.Read
+// that uses it is about to wait for the Stream's source lock. It can do so
+// because Read consults its context's Done method at two points before that
+// wait: once when Read starts, and once more just before it waits. So the
+// second call to Done is the signal, which closes queued.
+//
+// A queueSignalContext is good for one Read. If Read ever consults its
+// context at different points, tests that wait on queued time out, instead
+// of passing without having tested the wait.
+type queueSignalContext struct {
+	context.Context
+	queued chan struct{}
+	calls  atomic.Int32
+}
+
+func newQueueSignalContext(parent context.Context) *queueSignalContext {
+	return &queueSignalContext{Context: parent, queued: make(chan struct{})}
+}
+
+func (c *queueSignalContext) Done() <-chan struct{} {
+	if c.calls.Add(1) == 2 {
+		close(c.queued)
+	}
+	return c.Context.Done()
+}
+
 // TestClose_DuringRead_OtherReaderGetsAllData is the regression test for
 // issue #24. Readers A and B share a sealed Stream. A is blocked inside the
 // source's Read when another goroutine closes A. B must still receive every
@@ -293,7 +319,8 @@ func TestClose_DuringRead_QueuedForSource(t *testing.T) {
 	src := newGatedSource(t)
 	s := streamcache.New(src)
 	a := s.NewReader(context.Background())
-	b := s.NewReader(context.Background())
+	ctxB := newQueueSignalContext(context.Background())
+	b := s.NewReader(ctxB)
 	t.Cleanup(func() {
 		// Open the gate first: if the test failed early, A's Read is still
 		// blocked in the source, and Close would wait for it.
@@ -306,8 +333,7 @@ func TestClose_DuringRead_QueuedForSource(t *testing.T) {
 
 	// B's Read can't get the source, which A holds, and the cache is empty.
 	bRead := goRead(b)
-	require.Eventually(t, func() bool { return streamcache.ReaderReading(b) },
-		waitTimeout, time.Millisecond, "B's Read should be in progress")
+	waitFor(t, ctxB.queued, "B's Read to queue for the source")
 
 	bClosed := goClose(b)
 	requireBlocked(t, bClosed, "Close during a Read of the same Reader")
@@ -338,7 +364,8 @@ func TestRead_QueuedForSource_ContextCanceled(t *testing.T) {
 	src := newGatedSource(t)
 	s := streamcache.New(src)
 	a := s.NewReader(context.Background())
-	ctxB, cancelB := context.WithCancelCause(context.Background())
+	cancelCtxB, cancelB := context.WithCancelCause(context.Background())
+	ctxB := newQueueSignalContext(cancelCtxB)
 	b := s.NewReader(ctxB)
 	t.Cleanup(func() {
 		src.open()
@@ -349,12 +376,13 @@ func TestRead_QueuedForSource_ContextCanceled(t *testing.T) {
 	waitFor(t, src.entered, "A's Read to reach the source")
 
 	// B's Read can't get the source, which A holds, and the cache is empty.
+	// Wait until it is past its first check of the context, and is about to
+	// wait for the source: that wait is what this test is about. Then give
+	// it time to actually be waiting, so that the cancellation has to wake
+	// it. (If it isn't waiting yet, the wait fails at once: either way, it
+	// is the wait that returns the error.)
 	bRead := goRead(b)
-	require.Eventually(t, func() bool { return streamcache.ReaderReading(b) },
-		waitTimeout, time.Millisecond, "B's Read should be in progress")
-
-	// Give B's Read time to get past its first check of the context, and
-	// to start waiting for the source: that wait is what this test is about.
+	waitFor(t, ctxB.queued, "B's Read to queue for the source")
 	requireBlocked(t, bRead, "B's Read, which is queued behind A's")
 
 	errCanceled := errors.New("b is no longer needed")
@@ -590,7 +618,8 @@ func TestRead_SourcePanics_QueuedReaderIsReleased(t *testing.T) {
 
 	s := streamcache.New(src)
 	a := s.NewReader(context.Background())
-	b := s.NewReader(context.Background())
+	ctxB := newQueueSignalContext(context.Background())
+	b := s.NewReader(ctxB)
 
 	// A's Read blocks in the source, and will panic when released. It runs
 	// on its own goroutine, which reports the value it panicked with.
@@ -601,10 +630,11 @@ func TestRead_SourcePanics_QueuedReaderIsReleased(t *testing.T) {
 	}()
 	waitFor(t, src.entered, "A's Read to reach the source")
 
-	// B's Read queues for the source, which A holds.
+	// B's Read queues for the source, which A holds. Once it has, it has
+	// seen that the cache can't satisfy it, so only getting the source lock
+	// lets it return.
 	bRead := goRead(b)
-	require.Eventually(t, func() bool { return streamcache.ReaderReading(b) },
-		waitTimeout, time.Millisecond, "B's Read should be in progress")
+	waitFor(t, ctxB.queued, "B's Read to queue for the source")
 	requireBlocked(t, bRead, "B's Read, which is queued behind A's")
 
 	release()

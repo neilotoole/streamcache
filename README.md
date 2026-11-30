@@ -205,7 +205,8 @@ single runner, with the difference reported by `benchstat`.
   the cancellation only once it got its turn.
 - Each `Read` and `Close` now takes an uncontended lock, about 12 ns on an
   Apple M1 Max. That is noticeable only with very small reads: a benchmark
-  that reads 64 bytes at a time is 9–23% slower.
+  that reads 64 bytes at a time measured about 10% slower locally. CI runs
+  of it varied, from no measurable change to 23% slower.
 
 #### Fixed
 

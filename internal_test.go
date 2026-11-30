@@ -12,12 +12,3 @@ func ReaderOffset(r *Reader) int {
 func CacheInternal(c *Stream) []byte {
 	return c.cache
 }
-
-// ReaderReading reports whether a call to r.Read is in progress.
-func ReaderReading(r *Reader) bool {
-	if r.mu.TryLock() {
-		r.mu.Unlock()
-		return false
-	}
-	return true
-}

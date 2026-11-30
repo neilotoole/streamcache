@@ -805,9 +805,12 @@ type Reader struct {
 // to Read (and possibly at other checkpoints): if the context has been
 // canceled, Read will return the context's error via context.Cause. That
 // includes a Read that is waiting for another Reader's read of the source to
-// finish: it returns when the context is canceled. Note however that a Read
-// that is itself reading from the Stream source blocks for as long as the
-// source does, whatever happens to the context.
+// finish: it returns when the context is canceled. (If the cancellation
+// coincides with that Read getting its turn, it may instead return bytes
+// that have just been cached, with a nil error; it doesn't go on to read
+// from the source.) Note however that a Read that is itself reading from the
+// Stream source blocks for as long as the source does, whatever happens to
+// the context.
 //
 // If a previous invocation of Read failed, the same error is returned. That
 // is the error it returned, which may be the source's error or ErrCacheLimit;
