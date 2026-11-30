@@ -692,8 +692,9 @@ func (s *Stream) Total(ctx context.Context) (size int, err error) {
 // Err returns the first error (if any) that put the Stream into its terminal
 // state: an error returned by the underlying source reader (which may be
 // io.EOF), or ErrCacheLimit if the cache size limit (see MaxCacheSize) was
-// exceeded, or ErrSourcePanic if the source reader's Read method panicked. Once the Stream is terminal, the source is never read from again,
-// and the channel returned by Stream.Filled is closed.
+// exceeded, or ErrSourcePanic if the source reader's Read method panicked.
+// Once the Stream is terminal, the source is never read from again, and the
+// channel returned by Stream.Filled is closed.
 func (s *Stream) Err() error {
 	s.cMu.RLock()         // read lock
 	defer s.cMu.RUnlock() // read unlock
