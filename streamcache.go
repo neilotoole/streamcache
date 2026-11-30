@@ -223,6 +223,14 @@ func (s *Stream) NewReader(ctx context.Context) *Reader {
 //
 //	stream.Source().(io.Closer).Close()
 //
+// In particular, it is the way to stop a Reader.Read that is blocked in the
+// source, and thus to release a Reader.Close that is waiting for that Read.
+// That only works if the source's Close unblocks its own Read, as closing a
+// network connection or an io.Pipe does. Closing a blocking os.File, such as
+// os.Stdin fed by a pipe, does not. The source must also tolerate Close being
+// called while its Read is in progress, and Close being called again, because
+// the Stream still closes the source when its last Reader is closed.
+//
 // The Stream's behavior is undefined if the caller reads from
 // the source directly.
 func (s *Stream) Source() io.Reader {
@@ -353,9 +361,10 @@ TOP:
 	// holds both the src lock, which we now hold, and the write lock; or by
 	// readFinal and readSrcDirect, which only run for the final Reader of a
 	// sealed Stream, when no other Reader can be in readMain. That relies on
-	// a Reader not being closed while its own Read is in progress, which
-	// Reader.Close documents as not allowed. The other write-lock holders
-	// (NewReader, Seal, close) don't touch those fields.
+	// a Reader not being removed from s.rdrs while its own Read is in
+	// progress, which Reader.mu guarantees: Reader.Close waits for that Read
+	// before it closes the Reader. The other write-lock holders (NewReader,
+	// Seal, close) don't touch those fields.
 	if s.isSatisfiedFromCache(p, offset) {
 		// There's some new stuff in the cache. Return it.
 		n, err = s.fillFromCache(p, offset)
@@ -703,6 +712,7 @@ type Reader struct {
 	// pCloseErr is set by Reader.Close, and the set value is
 	// returned by any subsequent calls to Close. We use a pointer
 	// to error so Reader.Read can check if the Reader is closed.
+	// The pointer is guarded by mu.
 	pCloseErr *error
 
 	// offset is the offset into the stream from which the next
@@ -711,6 +721,12 @@ type Reader struct {
 
 	// closeOnce guards Reader's Close method.
 	closeOnce sync.Once
+
+	// mu is held by Read for the whole of each call. Close takes it, before
+	// it marks the Reader closed, to wait for a Read that is in progress.
+	// So a Reader is never closed, nor removed from Stream.rdrs, while it
+	// is reading; Stream.readMain relies on that. mu also guards pCloseErr.
+	mu sync.Mutex
 }
 
 // Read reads from the stream. If a non-nil context was provided to Stream.NewReader
@@ -733,8 +749,16 @@ type Reader struct {
 //
 // Use io.ReadFull or io.ReadAtLeast if you want to ensure that p is filled.
 //
-// Read is not safe for concurrent use.
+// Read must not be called concurrently with another Read of the same Reader.
+// Reader.Close may be called while a Read is in progress: Close waits for
+// that Read to return.
 func (r *Reader) Read(p []byte) (n int, err error) {
+	// Hold mu until Read returns, so that Close waits for this Read. The
+	// unlock is deferred so that mu is released even if the source's Read
+	// panics; otherwise a later Close would block forever.
+	r.mu.Lock()
+	defer r.mu.Unlock()
+
 	if r.ctx != nil {
 		select {
 		case <-r.ctx.Done():
@@ -772,15 +796,39 @@ func (r *Reader) Read(p []byte) (n int, err error) {
 // Note that subsequent calls to Close are no-op and return the same result
 // as the first call.
 //
-// Close must not be called while a Read of the same Reader is in progress:
-// like Read, a Reader is not safe for concurrent use.
+// Close may be called from another goroutine while a Read of this Reader is
+// in progress. Close then waits for that Read: when Close returns, no Read of
+// this Reader is running, and any later Read returns ErrAlreadyClosed (or
+// the error that an earlier Read returned). The Read that was in progress
+// completes normally, and Close then behaves as described above.
+//
+// Because it waits, Close blocks for as long as that Read does, which may be
+// indefinitely if the Read is blocked in the Stream's source. Close does not
+// interrupt the Read, and neither does canceling the context provided to
+// Stream.NewReader, which is only checked between blocking steps. To avoid
+// waiting, call Close on its own goroutine. To stop the Read, close the
+// source directly: see Stream.Source.
+//
+// Close must not be called from within a Read of the same Reader, e.g. by a
+// source whose Read method closes the Reader that is reading it: Close would
+// wait forever for the Read that called it.
 func (r *Reader) Close() error {
 	r.closeOnce.Do(func() {
+		// Take mu to wait for a Read that is in progress, and mark the
+		// Reader closed while holding it: from here on, no Read of this
+		// Reader is running, and any later Read returns ErrAlreadyClosed.
+		//
 		// Allocate pCloseErr before calling s.close, so that it is always
 		// non-nil once closeOnce.Do has run, even if s.close panics (e.g. the
 		// underlying source's Close panics). Otherwise a subsequent Close call
 		// would skip this once-guarded func and nil-dereference pCloseErr below.
+		r.mu.Lock()
 		r.pCloseErr = new(error)
+		r.mu.Unlock()
+
+		// mu must not be held while calling s.close, which may call the
+		// source's Close. If that Close were to read from this Reader, the
+		// Read would wait for mu, which this goroutine would still hold.
 		*r.pCloseErr = r.s.close(r)
 	})
 

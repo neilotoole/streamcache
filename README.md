@@ -185,14 +185,16 @@ single runner, with the difference reported by `benchstat`.
   fixes a reader's place in line as soon as it asks for the lock, rather than
   when it joins the queue, so another reader can no longer get ahead of it in
   that brief window. The API is unchanged.
-- `Reader.Close` now documents that it must not be called while a `Read` of
-  the same `Reader` is in progress: like `Read`, a `Reader` is not safe for
-  concurrent use. This was never supported; see
-  [#24](https://github.com/neilotoole/streamcache/issues/24) for what goes
-  wrong and the options for supporting it.
 
 #### Fixed
 
+- Calling `Reader.Close` while a `Read` of the same `Reader` was in progress
+  on another goroutine could crash the program (`close of closed channel`),
+  or make a different `Reader` silently lose data. `Close` now waits for that
+  `Read` to return, and then closes the `Reader` as usual. Because it waits,
+  `Close` blocks for as long as the `Read` does; see the `Reader.Close` and
+  `Stream.Source` docs for how to avoid or end the wait.
+  ([#24](https://github.com/neilotoole/streamcache/issues/24))
 - A closed `Reader` could stay referenced from the spare capacity of the
   `Stream`'s internal list of readers, so it couldn't be garbage collected
   until the `Stream` was. Removing a reader now clears that slot.
