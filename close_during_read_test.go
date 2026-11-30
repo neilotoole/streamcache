@@ -12,6 +12,7 @@ import (
 	"io"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -293,7 +294,12 @@ func TestClose_DuringRead_QueuedForSource(t *testing.T) {
 	s := streamcache.New(src)
 	a := s.NewReader(context.Background())
 	b := s.NewReader(context.Background())
-	t.Cleanup(func() { assert.NoError(t, a.Close()) })
+	t.Cleanup(func() {
+		// Open the gate first: if the test failed early, A's Read is still
+		// blocked in the source, and Close would wait for it.
+		src.open()
+		assert.NoError(t, a.Close())
+	})
 
 	aRead := goRead(a)
 	waitFor(t, src.entered, "A's Read to reach the source")
@@ -320,6 +326,100 @@ func TestClose_DuringRead_QueuedForSource(t *testing.T) {
 	require.NoError(t, waitFor(t, bClosed, "B's Close to return"))
 
 	assert.Equal(t, 1, src.reads(), "B shouldn't have read the source")
+	src.requireNoMisuse(t)
+}
+
+// TestRead_QueuedForSource_ContextCanceled verifies that a Read that is
+// waiting for another Reader's read of the source returns when its context
+// is canceled, which in turn lets its Reader be closed.
+func TestRead_QueuedForSource_ContextCanceled(t *testing.T) {
+	t.Parallel()
+
+	src := newGatedSource(t)
+	s := streamcache.New(src)
+	a := s.NewReader(context.Background())
+	ctxB, cancelB := context.WithCancelCause(context.Background())
+	b := s.NewReader(ctxB)
+	t.Cleanup(func() {
+		src.open()
+		assert.NoError(t, a.Close())
+	})
+
+	aRead := goRead(a)
+	waitFor(t, src.entered, "A's Read to reach the source")
+
+	// B's Read can't get the source, which A holds, and the cache is empty.
+	bRead := goRead(b)
+	require.Eventually(t, func() bool { return streamcache.ReaderReading(b) },
+		waitTimeout, time.Millisecond, "B's Read should be in progress")
+
+	errCanceled := errors.New("b is no longer needed")
+	cancelB(errCanceled)
+
+	gotB := waitFor(t, bRead, "B's Read to return after its context was canceled")
+	require.ErrorIs(t, gotB.err, errCanceled)
+	assert.Empty(t, gotB.data)
+	require.NoError(t, waitFor(t, goClose(b), "B's Close to return"))
+
+	// A is unaffected: it is still the only Read that has reached the source.
+	assert.Equal(t, 1, src.reads())
+	src.open()
+	gotA := waitFor(t, aRead, "A's Read to return")
+	require.NoError(t, gotA.err)
+	assert.Equal(t, "AAAA", gotA.data)
+	src.requireNoMisuse(t)
+}
+
+// lateCancelContext is a context.Context that isn't canceled the first time
+// that it is consulted, and is canceled every time after that. It stands in
+// for a context that is canceled at a precise moment during a Read.
+type lateCancelContext struct {
+	context.Context
+	consulted atomic.Bool
+}
+
+func (c *lateCancelContext) canceled() bool {
+	return !c.consulted.CompareAndSwap(false, true)
+}
+
+func (c *lateCancelContext) Done() <-chan struct{} {
+	if !c.canceled() {
+		return c.Context.Done()
+	}
+	done := make(chan struct{})
+	close(done)
+	return done
+}
+
+func (c *lateCancelContext) Err() error {
+	return context.Canceled
+}
+
+// TestRead_ContextCanceledBeforeSourceRead verifies that Read doesn't start
+// reading from the source if its context is canceled after Read has begun:
+// here, between Read's first check of the context, and the check it makes
+// once it holds the source lock. It returns the context's error, and gives
+// up the source lock, so another Reader can read.
+func TestRead_ContextCanceledBeforeSourceRead(t *testing.T) {
+	t.Parallel()
+
+	src := newGatedSource(t)
+	src.open()
+	s := streamcache.New(src)
+	a := s.NewReader(&lateCancelContext{Context: context.Background()})
+	b := s.NewReader(context.Background())
+
+	gotA := waitFor(t, goRead(a), "A's Read to return")
+	require.ErrorIs(t, gotA.err, context.Canceled)
+	assert.Empty(t, gotA.data)
+	assert.Zero(t, src.reads(), "A shouldn't have read the source")
+
+	gotB := waitFor(t, goRead(b), "B's Read to return")
+	require.NoError(t, gotB.err)
+	assert.Equal(t, "AAAA", gotB.data)
+
+	require.NoError(t, a.Close())
+	require.NoError(t, b.Close())
 	src.requireNoMisuse(t)
 }
 
@@ -386,6 +486,42 @@ func TestClose_AfterSourceReadPanics(t *testing.T) {
 	})
 
 	require.NoError(t, waitFor(t, goClose(a), "Close to return"))
+}
+
+// panicOnceSource is an io.Reader whose first Read panics. Later calls read
+// from r.
+type panicOnceSource struct {
+	r        io.Reader
+	panicked atomic.Bool
+}
+
+func (p *panicOnceSource) Read(b []byte) (int, error) {
+	if p.panicked.CompareAndSwap(false, true) {
+		panic("source read panic")
+	}
+	return p.r.Read(b)
+}
+
+// TestRead_SourcePanics_OtherReaderUnaffected verifies that when the
+// source's Read panics during one Reader's Read, another Reader of the same
+// Stream can still read, and be closed.
+func TestRead_SourcePanics_OtherReaderUnaffected(t *testing.T) {
+	t.Parallel()
+
+	s := streamcache.New(&panicOnceSource{r: strings.NewReader(gatedData)})
+	a := s.NewReader(context.Background())
+	b := s.NewReader(context.Background())
+
+	require.PanicsWithValue(t, "source read panic", func() {
+		_, _ = a.Read(make([]byte, gatedChunk))
+	})
+
+	gotB := waitFor(t, goRead(b), "B's Read to return")
+	require.NoError(t, gotB.err)
+	assert.Equal(t, "AAAA", gotB.data)
+
+	require.NoError(t, waitFor(t, goClose(b), "B's Close to return"))
+	require.NoError(t, waitFor(t, goClose(a), "A's Close to return"))
 }
 
 // closeFuncSource is an io.ReadCloser whose Close invokes closeFn.

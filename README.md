@@ -185,6 +185,21 @@ single runner, with the difference reported by `benchstat`.
   fixes a reader's place in line as soon as it asks for the lock, rather than
   when it joins the queue, so another reader can no longer get ahead of it in
   that brief window. The API is unchanged.
+- `Reader.Close` now waits for a `Read` of the same `Reader` that is in
+  progress on another goroutine. This is the fix for
+  [#24](https://github.com/neilotoole/streamcache/issues/24), below, and it
+  changes one case that used to work: closing the last `Reader` of a sealed
+  `Stream` during its `Read` no longer closes the source while that `Read` is
+  still running. Previously that could interrupt the `Read`, for sources
+  that allow it. If shutdown depends on interrupting a blocked `Read`, close
+  the source directly, via `Stream.Source`, when the source supports being
+  closed during a `Read` and doing so unblocks it.
+- A `Read` that is waiting for another `Reader`'s read of the source to
+  finish now returns when its context is canceled. Previously it noticed
+  the cancellation only once it got its turn.
+- Each `Read` and `Close` now takes an uncontended lock, about 12 ns on an
+  Apple M1 Max. That is noticeable only with very small reads: a benchmark
+  that reads 64 bytes at a time is 9–23% slower.
 
 #### Fixed
 
@@ -195,6 +210,9 @@ single runner, with the difference reported by `benchstat`.
   `Close` blocks for as long as the `Read` does; see the `Reader.Close` and
   `Stream.Source` docs for how to avoid or end the wait.
   ([#24](https://github.com/neilotoole/streamcache/issues/24))
+- If the source's `Read` panicked, every other `Reader` of the `Stream` that
+  then needed the source waited forever. The `Stream` now releases its lock
+  on the source when that happens.
 - A closed `Reader` could stay referenced from the spare capacity of the
   `Stream`'s internal list of readers, so it couldn't be garbage collected
   until the `Stream` was. Removing a reader now clears that slot.
