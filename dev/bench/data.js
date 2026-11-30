@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1795988635205,
+  "lastUpdate": 1796004795680,
   "repoUrl": "https://github.com/neilotoole/streamcache",
   "entries": {
     "streamcache benchmarks": [
@@ -696,6 +696,702 @@ window.BENCHMARK_DATA = {
             "value": 243,
             "unit": "allocs/op",
             "extra": "542 times\n4 procs"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "neilotoole@apache.org",
+            "name": "Neil O'Toole",
+            "username": "neilotoole"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": true,
+          "id": "f802a45e00a0282b9a622c14ebe6e35741e4a9e2",
+          "message": "fix: address code review findings before v0.5.0 (#23)\n\nCorrect the FIFO and locking comments, free removed Readers (removeElement uses slices.Delete), document that Reader.Close must not run during the same Reader's Read (#24), and wait for reader goroutines in the concurrent tests. CI: compare PR benchmarks against the merge commit's first parent, give each master push its own concurrency group, pin github-action-benchmark and benchstat, and lint on Go 1.27.",
+          "timestamp": "2026-11-29T19:12:23-07:00",
+          "tree_id": "7072aa2c7795fc26b7c406504dda5901654e3142",
+          "url": "https://github.com/neilotoole/streamcache/commit/f802a45e00a0282b9a622c14ebe6e35741e4a9e2"
+        },
+        "date": 1796004795356,
+        "tool": "go",
+        "benches": [
+          {
+            "name": "BenchmarkDevelop",
+            "value": 67329499,
+            "unit": "ns/op\t295147685 B/op\t   35071 allocs/op",
+            "extra": "24 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkDevelop - ns/op",
+            "value": 67329499,
+            "unit": "ns/op",
+            "extra": "24 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkDevelop - B/op",
+            "value": 295147685,
+            "unit": "B/op",
+            "extra": "24 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkDevelop - allocs/op",
+            "value": 35071,
+            "unit": "allocs/op",
+            "extra": "24 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkReaders_RunParallel/blob-786KB/sealed",
+            "value": 184911,
+            "unit": "ns/op\t 1581669 B/op\t      28 allocs/op",
+            "extra": "5840 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkReaders_RunParallel/blob-786KB/sealed - ns/op",
+            "value": 184911,
+            "unit": "ns/op",
+            "extra": "5840 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkReaders_RunParallel/blob-786KB/sealed - B/op",
+            "value": 1581669,
+            "unit": "B/op",
+            "extra": "5840 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkReaders_RunParallel/blob-786KB/sealed - allocs/op",
+            "value": 28,
+            "unit": "allocs/op",
+            "extra": "5840 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkReaders_RunParallel/blob-786KB/unsealed",
+            "value": 176060,
+            "unit": "ns/op\t 1581581 B/op\t      28 allocs/op",
+            "extra": "6633 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkReaders_RunParallel/blob-786KB/unsealed - ns/op",
+            "value": 176060,
+            "unit": "ns/op",
+            "extra": "6633 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkReaders_RunParallel/blob-786KB/unsealed - B/op",
+            "value": 1581581,
+            "unit": "B/op",
+            "extra": "6633 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkReaders_RunParallel/blob-786KB/unsealed - allocs/op",
+            "value": 28,
+            "unit": "allocs/op",
+            "extra": "6633 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkReaders_Goroutines/blob-12KB/rdrs-7/sealed",
+            "value": 82531,
+            "unit": "ns/op\t  244094 B/op\t     145 allocs/op",
+            "extra": "14264 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkReaders_Goroutines/blob-12KB/rdrs-7/sealed - ns/op",
+            "value": 82531,
+            "unit": "ns/op",
+            "extra": "14264 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkReaders_Goroutines/blob-12KB/rdrs-7/sealed - B/op",
+            "value": 244094,
+            "unit": "B/op",
+            "extra": "14264 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkReaders_Goroutines/blob-12KB/rdrs-7/sealed - allocs/op",
+            "value": 145,
+            "unit": "allocs/op",
+            "extra": "14264 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkReaders_Goroutines/blob-12KB/rdrs-7/unsealed",
+            "value": 81988,
+            "unit": "ns/op\t  244094 B/op\t     145 allocs/op",
+            "extra": "14414 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkReaders_Goroutines/blob-12KB/rdrs-7/unsealed - ns/op",
+            "value": 81988,
+            "unit": "ns/op",
+            "extra": "14414 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkReaders_Goroutines/blob-12KB/rdrs-7/unsealed - B/op",
+            "value": 244094,
+            "unit": "B/op",
+            "extra": "14414 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkReaders_Goroutines/blob-12KB/rdrs-7/unsealed - allocs/op",
+            "value": 145,
+            "unit": "allocs/op",
+            "extra": "14414 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkReaders_Goroutines/blob-12KB/rdrs-93/sealed",
+            "value": 789632,
+            "unit": "ns/op\t 2654538 B/op\t    1722 allocs/op",
+            "extra": "1501 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkReaders_Goroutines/blob-12KB/rdrs-93/sealed - ns/op",
+            "value": 789632,
+            "unit": "ns/op",
+            "extra": "1501 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkReaders_Goroutines/blob-12KB/rdrs-93/sealed - B/op",
+            "value": 2654538,
+            "unit": "B/op",
+            "extra": "1501 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkReaders_Goroutines/blob-12KB/rdrs-93/sealed - allocs/op",
+            "value": 1722,
+            "unit": "allocs/op",
+            "extra": "1501 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkReaders_Goroutines/blob-12KB/rdrs-93/unsealed",
+            "value": 797125,
+            "unit": "ns/op\t 2654582 B/op\t    1722 allocs/op",
+            "extra": "1425 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkReaders_Goroutines/blob-12KB/rdrs-93/unsealed - ns/op",
+            "value": 797125,
+            "unit": "ns/op",
+            "extra": "1425 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkReaders_Goroutines/blob-12KB/rdrs-93/unsealed - B/op",
+            "value": 2654582,
+            "unit": "B/op",
+            "extra": "1425 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkReaders_Goroutines/blob-12KB/rdrs-93/unsealed - allocs/op",
+            "value": 1722,
+            "unit": "allocs/op",
+            "extra": "1425 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkReaders_Goroutines/blob-786KB/rdrs-7/sealed",
+            "value": 2064905,
+            "unit": "ns/op\t14667364 B/op\t     244 allocs/op",
+            "extra": "612 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkReaders_Goroutines/blob-786KB/rdrs-7/sealed - ns/op",
+            "value": 2064905,
+            "unit": "ns/op",
+            "extra": "612 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkReaders_Goroutines/blob-786KB/rdrs-7/sealed - B/op",
+            "value": 14667364,
+            "unit": "B/op",
+            "extra": "612 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkReaders_Goroutines/blob-786KB/rdrs-7/sealed - allocs/op",
+            "value": 244,
+            "unit": "allocs/op",
+            "extra": "612 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkReaders_Goroutines/blob-786KB/rdrs-7/unsealed",
+            "value": 2083056,
+            "unit": "ns/op\t14606980 B/op\t     244 allocs/op",
+            "extra": "592 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkReaders_Goroutines/blob-786KB/rdrs-7/unsealed - ns/op",
+            "value": 2083056,
+            "unit": "ns/op",
+            "extra": "592 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkReaders_Goroutines/blob-786KB/rdrs-7/unsealed - B/op",
+            "value": 14606980,
+            "unit": "B/op",
+            "extra": "592 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkReaders_Goroutines/blob-786KB/rdrs-7/unsealed - allocs/op",
+            "value": 244,
+            "unit": "allocs/op",
+            "extra": "592 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkReaders_Goroutines/blob-786KB/rdrs-93/sealed",
+            "value": 23762365,
+            "unit": "ns/op\t171021174 B/op\t    2985 allocs/op",
+            "extra": "69 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkReaders_Goroutines/blob-786KB/rdrs-93/sealed - ns/op",
+            "value": 23762365,
+            "unit": "ns/op",
+            "extra": "69 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkReaders_Goroutines/blob-786KB/rdrs-93/sealed - B/op",
+            "value": 171021174,
+            "unit": "B/op",
+            "extra": "69 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkReaders_Goroutines/blob-786KB/rdrs-93/sealed - allocs/op",
+            "value": 2985,
+            "unit": "allocs/op",
+            "extra": "69 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkReaders_Goroutines/blob-786KB/rdrs-93/unsealed",
+            "value": 23215010,
+            "unit": "ns/op\t167440861 B/op\t    2960 allocs/op",
+            "extra": "79 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkReaders_Goroutines/blob-786KB/rdrs-93/unsealed - ns/op",
+            "value": 23215010,
+            "unit": "ns/op",
+            "extra": "79 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkReaders_Goroutines/blob-786KB/rdrs-93/unsealed - B/op",
+            "value": 167440861,
+            "unit": "B/op",
+            "extra": "79 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkReaders_Goroutines/blob-786KB/rdrs-93/unsealed - allocs/op",
+            "value": 2960,
+            "unit": "allocs/op",
+            "extra": "79 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkVsStdlib/blob-9B/stdlib-bytes-reader",
+            "value": 1137,
+            "unit": "ns/op\t     576 B/op\t       3 allocs/op",
+            "extra": "1000000 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkVsStdlib/blob-9B/stdlib-bytes-reader - ns/op",
+            "value": 1137,
+            "unit": "ns/op",
+            "extra": "1000000 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkVsStdlib/blob-9B/stdlib-bytes-reader - B/op",
+            "value": 576,
+            "unit": "B/op",
+            "extra": "1000000 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkVsStdlib/blob-9B/stdlib-bytes-reader - allocs/op",
+            "value": 3,
+            "unit": "allocs/op",
+            "extra": "1000000 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkVsStdlib/blob-9B/streamcache-sealed",
+            "value": 1502,
+            "unit": "ns/op\t    1160 B/op\t      11 allocs/op",
+            "extra": "728529 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkVsStdlib/blob-9B/streamcache-sealed - ns/op",
+            "value": 1502,
+            "unit": "ns/op",
+            "extra": "728529 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkVsStdlib/blob-9B/streamcache-sealed - B/op",
+            "value": 1160,
+            "unit": "B/op",
+            "extra": "728529 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkVsStdlib/blob-9B/streamcache-sealed - allocs/op",
+            "value": 11,
+            "unit": "allocs/op",
+            "extra": "728529 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkVsStdlib/blob-9B/streamcache-unsealed",
+            "value": 1572,
+            "unit": "ns/op\t    1160 B/op\t      11 allocs/op",
+            "extra": "759920 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkVsStdlib/blob-9B/streamcache-unsealed - ns/op",
+            "value": 1572,
+            "unit": "ns/op",
+            "extra": "759920 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkVsStdlib/blob-9B/streamcache-unsealed - B/op",
+            "value": 1160,
+            "unit": "B/op",
+            "extra": "759920 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkVsStdlib/blob-9B/streamcache-unsealed - allocs/op",
+            "value": 11,
+            "unit": "allocs/op",
+            "extra": "759920 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkVsStdlib/blob-786KB/stdlib-bytes-reader",
+            "value": 208764,
+            "unit": "ns/op\t 1965904 B/op\t      28 allocs/op",
+            "extra": "5698 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkVsStdlib/blob-786KB/stdlib-bytes-reader - ns/op",
+            "value": 208764,
+            "unit": "ns/op",
+            "extra": "5698 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkVsStdlib/blob-786KB/stdlib-bytes-reader - B/op",
+            "value": 1965904,
+            "unit": "B/op",
+            "extra": "5698 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkVsStdlib/blob-786KB/stdlib-bytes-reader - allocs/op",
+            "value": 28,
+            "unit": "allocs/op",
+            "extra": "5698 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkVsStdlib/blob-786KB/streamcache-sealed",
+            "value": 198102,
+            "unit": "ns/op\t 1966488 B/op\t      36 allocs/op",
+            "extra": "6060 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkVsStdlib/blob-786KB/streamcache-sealed - ns/op",
+            "value": 198102,
+            "unit": "ns/op",
+            "extra": "6060 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkVsStdlib/blob-786KB/streamcache-sealed - B/op",
+            "value": 1966488,
+            "unit": "B/op",
+            "extra": "6060 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkVsStdlib/blob-786KB/streamcache-sealed - allocs/op",
+            "value": 36,
+            "unit": "allocs/op",
+            "extra": "6060 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkVsStdlib/blob-786KB/streamcache-unsealed",
+            "value": 708041,
+            "unit": "ns/op\t 4752907 B/op\t      54 allocs/op",
+            "extra": "2179 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkVsStdlib/blob-786KB/streamcache-unsealed - ns/op",
+            "value": 708041,
+            "unit": "ns/op",
+            "extra": "2179 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkVsStdlib/blob-786KB/streamcache-unsealed - B/op",
+            "value": 4752907,
+            "unit": "B/op",
+            "extra": "2179 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkVsStdlib/blob-786KB/streamcache-unsealed - allocs/op",
+            "value": 54,
+            "unit": "allocs/op",
+            "extra": "2179 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkVsStdlib/blob-6.3MB/stdlib-bytes-reader",
+            "value": 2082655,
+            "unit": "ns/op\t14966615 B/op\t      33 allocs/op",
+            "extra": "532 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkVsStdlib/blob-6.3MB/stdlib-bytes-reader - ns/op",
+            "value": 2082655,
+            "unit": "ns/op",
+            "extra": "532 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkVsStdlib/blob-6.3MB/stdlib-bytes-reader - B/op",
+            "value": 14966615,
+            "unit": "B/op",
+            "extra": "532 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkVsStdlib/blob-6.3MB/stdlib-bytes-reader - allocs/op",
+            "value": 33,
+            "unit": "allocs/op",
+            "extra": "532 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkVsStdlib/blob-6.3MB/streamcache-sealed",
+            "value": 2025804,
+            "unit": "ns/op\t14967197 B/op\t      41 allocs/op",
+            "extra": "609 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkVsStdlib/blob-6.3MB/streamcache-sealed - ns/op",
+            "value": 2025804,
+            "unit": "ns/op",
+            "extra": "609 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkVsStdlib/blob-6.3MB/streamcache-sealed - B/op",
+            "value": 14967197,
+            "unit": "B/op",
+            "extra": "609 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkVsStdlib/blob-6.3MB/streamcache-sealed - allocs/op",
+            "value": 41,
+            "unit": "allocs/op",
+            "extra": "609 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkVsStdlib/blob-6.3MB/streamcache-unsealed",
+            "value": 10837818,
+            "unit": "ns/op\t35268123 B/op\t      64 allocs/op",
+            "extra": "100 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkVsStdlib/blob-6.3MB/streamcache-unsealed - ns/op",
+            "value": 10837818,
+            "unit": "ns/op",
+            "extra": "100 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkVsStdlib/blob-6.3MB/streamcache-unsealed - B/op",
+            "value": 35268123,
+            "unit": "B/op",
+            "extra": "100 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkVsStdlib/blob-6.3MB/streamcache-unsealed - allocs/op",
+            "value": 64,
+            "unit": "allocs/op",
+            "extra": "100 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkSlowSource/rdrs-2",
+            "value": 1609340,
+            "unit": "ns/op\t 8041622 B/op\t     103 allocs/op",
+            "extra": "716 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkSlowSource/rdrs-2 - ns/op",
+            "value": 1609340,
+            "unit": "ns/op",
+            "extra": "716 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkSlowSource/rdrs-2 - B/op",
+            "value": 8041622,
+            "unit": "B/op",
+            "extra": "716 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkSlowSource/rdrs-2 - allocs/op",
+            "value": 103,
+            "unit": "allocs/op",
+            "extra": "716 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkSlowSource/rdrs-16",
+            "value": 7619133,
+            "unit": "ns/op\t35570694 B/op\t     566 allocs/op",
+            "extra": "156 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkSlowSource/rdrs-16 - ns/op",
+            "value": 7619133,
+            "unit": "ns/op",
+            "extra": "156 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkSlowSource/rdrs-16 - B/op",
+            "value": 35570694,
+            "unit": "B/op",
+            "extra": "156 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkSlowSource/rdrs-16 - allocs/op",
+            "value": 566,
+            "unit": "allocs/op",
+            "extra": "156 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkSlowSource/rdrs-128",
+            "value": 50276535,
+            "unit": "ns/op\t253664370 B/op\t    4144 allocs/op",
+            "extra": "22 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkSlowSource/rdrs-128 - ns/op",
+            "value": 50276535,
+            "unit": "ns/op",
+            "extra": "22 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkSlowSource/rdrs-128 - B/op",
+            "value": 253664370,
+            "unit": "B/op",
+            "extra": "22 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkSlowSource/rdrs-128 - allocs/op",
+            "value": 4144,
+            "unit": "allocs/op",
+            "extra": "22 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkMixedReadSizes",
+            "value": 5993632,
+            "unit": "ns/op\t 4485978 B/op\t     174 allocs/op",
+            "extra": "199 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkMixedReadSizes - ns/op",
+            "value": 5993632,
+            "unit": "ns/op",
+            "extra": "199 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkMixedReadSizes - B/op",
+            "value": 4485978,
+            "unit": "B/op",
+            "extra": "199 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkMixedReadSizes - allocs/op",
+            "value": 174,
+            "unit": "allocs/op",
+            "extra": "199 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkNewReaderClose/open-0",
+            "value": 90.26,
+            "unit": "ns/op\t     112 B/op\t       3 allocs/op",
+            "extra": "13261477 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkNewReaderClose/open-0 - ns/op",
+            "value": 90.26,
+            "unit": "ns/op",
+            "extra": "13261477 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkNewReaderClose/open-0 - B/op",
+            "value": 112,
+            "unit": "B/op",
+            "extra": "13261477 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkNewReaderClose/open-0 - allocs/op",
+            "value": 3,
+            "unit": "allocs/op",
+            "extra": "13261477 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkNewReaderClose/open-1000",
+            "value": 429.8,
+            "unit": "ns/op\t     112 B/op\t       3 allocs/op",
+            "extra": "2787573 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkNewReaderClose/open-1000 - ns/op",
+            "value": 429.8,
+            "unit": "ns/op",
+            "extra": "2787573 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkNewReaderClose/open-1000 - B/op",
+            "value": 112,
+            "unit": "B/op",
+            "extra": "2787573 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkNewReaderClose/open-1000 - allocs/op",
+            "value": 3,
+            "unit": "allocs/op",
+            "extra": "2787573 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkMaxCacheSize/unlimited",
+            "value": 2288859,
+            "unit": "ns/op\t14651367 B/op\t     243 allocs/op",
+            "extra": "502 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkMaxCacheSize/unlimited - ns/op",
+            "value": 2288859,
+            "unit": "ns/op",
+            "extra": "502 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkMaxCacheSize/unlimited - B/op",
+            "value": 14651367,
+            "unit": "B/op",
+            "extra": "502 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkMaxCacheSize/unlimited - allocs/op",
+            "value": 243,
+            "unit": "allocs/op",
+            "extra": "502 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkMaxCacheSize/limited",
+            "value": 2327729,
+            "unit": "ns/op\t14681327 B/op\t     244 allocs/op",
+            "extra": "543 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkMaxCacheSize/limited - ns/op",
+            "value": 2327729,
+            "unit": "ns/op",
+            "extra": "543 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkMaxCacheSize/limited - B/op",
+            "value": 14681327,
+            "unit": "B/op",
+            "extra": "543 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkMaxCacheSize/limited - allocs/op",
+            "value": 244,
+            "unit": "allocs/op",
+            "extra": "543 times\n4 procs"
           }
         ]
       }
