@@ -621,8 +621,8 @@ type panicCloser struct{ io.Reader }
 func (panicCloser) Close() error { panic("close boom") }
 
 // TestReaderClose_SourcePanics verifies that if the underlying source's Close
-// panics on the first Reader.Close, a subsequent Reader.Close does not
-// nil-dereference the stored close result (it returns nil instead of panicking).
+// panics on the first Reader.Close, a subsequent Reader.Close does not panic
+// too: it returns nil.
 func TestReaderClose_SourcePanics(t *testing.T) {
 	t.Parallel()
 	s := streamcache.New(panicCloser{Reader: strings.NewReader(anything)})
@@ -634,7 +634,8 @@ func TestReaderClose_SourcePanics(t *testing.T) {
 	// The first Close invokes the source's panicking Close.
 	require.Panics(t, func() { _ = r.Close() })
 
-	// A subsequent Close must not panic on a nil dereference of pCloseErr.
+	// A subsequent Close must not panic. It returns nil: the first Close
+	// didn't get a result from the source to store.
 	require.NotPanics(t, func() {
 		require.NoError(t, r.Close())
 	})

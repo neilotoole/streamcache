@@ -220,6 +220,12 @@ single runner, with the difference reported by `benchstat`.
   `Close` blocks for as long as the `Read` does; see the `Reader.Close` and
   `Stream.Source` docs for how to avoid or end the wait.
   ([#24](https://github.com/neilotoole/streamcache/issues/24))
+- When the last `Reader` of a sealed `Stream` was closed, the `Stream` held
+  its lock while it called the source's `Close`. So `Stream.Size`,
+  `Stream.Err` and `Stream.Sealed` waited for as long as that `Close` took,
+  and a source whose `Close` called any of them deadlocked. The source's
+  `Close` is now called without the lock held.
+  ([#26](https://github.com/neilotoole/streamcache/issues/26))
 - If the source's `Read` panicked, every other `Reader` of the `Stream` that
   then needed the source waited forever. The panic still reaches the caller
   of the `Read` that was reading the source, but the `Stream` now fails with
