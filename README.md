@@ -163,10 +163,11 @@ whose context can be canceled. A reader waiting its turn for the source then
 waits in a way that cancellation can end, which costs more, and comparing
 the two shows by how much.
 
-The benchmarks with more than one reader read with a fixed 32 KB buffer, not
-with `io.ReadAll`. `io.ReadAll`'s own buffers would be most of the memory
-they report, and how much it allocates can vary from run to run with the
-timing of the readers.
+The benchmarks with more than one reader read into 32 KB buffers that are
+allocated once, before the timed loop, so the memory they report is the
+`Stream`'s and not that of the code reading from it. They don't use
+`io.ReadAll`: its own buffers would be most of the memory reported, and how
+much it allocates can vary from run to run with the timing of the readers.
 
 CI runs the benchmarks on every push to `master` and charts them at
 [neilotoole.github.io/streamcache/dev/bench](https://neilotoole.github.io/streamcache/dev/bench/).

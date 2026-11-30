@@ -22,9 +22,11 @@ import (
 // over time by benchmark name. Keep the suite's time and memory modest, and
 // bear in mind that adding, removing or renaming a case starts a new series.
 //
-// The benchmarks with more than one Reader read with a fixed-size buffer
-// (see readInChunks), not with io.ReadAll. io.ReadAll's own buffers would be
-// most of the memory that those benchmarks report, hiding the Stream's; and
+// The benchmarks with more than one Reader read into fixed-size buffers that
+// they allocate once, before the timed loop (see newReadBufs and readInto),
+// so that the memory they report is the Stream's, and not the memory of the
+// code that reads from it. They don't use io.ReadAll: its own buffers would
+// be most of the memory that those benchmarks report, hiding the Stream's; and
 // how much it allocates can depend on timing. It allocates its next buffer
 // as soon as the current one is nearly full, so when the data happens to end
 // there, as it does at size786KB, it allocates a large buffer that it then
@@ -33,8 +35,8 @@ import (
 // knows that the source has ended, which depends on how far that Reader is
 // behind the others. See https://github.com/neilotoole/streamcache/issues/28.
 
-// readBufSize is the size of the buffer that the benchmarks with more than
-// one Reader read with. It is the size that io.Copy uses.
+// readBufSize is the size of the buffer that each Reader reads into, in the
+// benchmarks with more than one Reader. It is the size that io.Copy uses.
 const readBufSize = 32 * 1024
 
 // BenchmarkDevelop is used during development as a standard benchmark
@@ -52,6 +54,7 @@ func BenchmarkDevelop(b *testing.B) {
 	initBlobs()
 	wantBlob := blobs[size100KB]
 	ctx := context.Background()
+	bufs := newReadBufs(numReaders)
 
 	b.ReportAllocs()
 
@@ -59,7 +62,7 @@ func BenchmarkDevelop(b *testing.B) {
 		stream := streamcache.New(bytes.NewReader(wantBlob))
 		rdrs := newReaders(ctx, stream, numReaders)
 		stream.Seal()
-		readAllConcurrently(b, rdrs, len(wantBlob))
+		readAllConcurrently(b, rdrs, bufs, len(wantBlob))
 		requireTake(b, stream.Done())
 	}
 }
@@ -82,13 +85,14 @@ func BenchmarkReaders_RunParallel(b *testing.B) {
 
 					b.RunParallel(func(pb *testing.PB) {
 						ctx := context.Background()
+						buf := make([]byte, readBufSize)
 						for pb.Next() {
 							rdr := stream.NewReader(ctx)
 							if sealed && rdrCount.Add(1) == int64(b.N) {
 								stream.Seal()
 							}
 
-							n, err := readInChunks(rdr, readBufSize)
+							n, err := readInto(rdr, buf)
 							assert.NoError(b, err)
 							assert.Equal(b, len(wantBlob), n)
 							assert.NoError(b, rdr.Close())
@@ -112,6 +116,7 @@ func BenchmarkReaders_Goroutines(b *testing.B) {
 					for _, sealed := range []bool{true, false} {
 						b.Run(cond(sealed, "sealed", "unsealed"), func(b *testing.B) {
 							ctx := context.Background()
+							bufs := newReadBufs(numReaders)
 							b.ReportAllocs()
 
 							for b.Loop() {
@@ -120,7 +125,7 @@ func BenchmarkReaders_Goroutines(b *testing.B) {
 								if sealed {
 									stream.Seal()
 								}
-								readAllConcurrently(b, rdrs, len(wantBlob))
+								readAllConcurrently(b, rdrs, bufs, len(wantBlob))
 							}
 						})
 					}
@@ -224,13 +229,14 @@ func benchmarkSlowSource(b *testing.B, cancelable bool) {
 
 	for _, numReaders := range []int{2, 16, 128} {
 		b.Run("rdrs-"+strconv.Itoa(numReaders), func(b *testing.B) {
+			bufs := newReadBufs(numReaders)
 			b.ReportAllocs()
 
 			for b.Loop() {
 				stream := streamcache.New(newChanSource(wantBlob, chunkSize))
 				rdrs := newReaders(ctx, stream, numReaders)
 				stream.Seal()
-				readAllConcurrently(b, rdrs, len(wantBlob))
+				readAllConcurrently(b, rdrs, bufs, len(wantBlob))
 			}
 		})
 	}
@@ -250,24 +256,17 @@ func BenchmarkMixedReadSizes(b *testing.B) {
 	initBlobs()
 	wantBlob := blobs[size786KB]
 	ctx := context.Background()
+	bufs := make([][]byte, numReaders)
+	for i := range bufs {
+		bufs[i] = make([]byte, cond(i%2 == 0, slowBuf, fastBuf))
+	}
 	b.ReportAllocs()
 
 	for b.Loop() {
 		stream := streamcache.New(bytes.NewReader(wantBlob))
 		rdrs := newReaders(ctx, stream, numReaders)
 		stream.Seal()
-
-		wg := &sync.WaitGroup{}
-		for i, r := range rdrs {
-			bufSize := cond(i%2 == 0, slowBuf, fastBuf)
-			wg.Go(func() {
-				defer func() { assert.NoError(b, r.Close()) }()
-				n, err := readInChunks(r, bufSize)
-				assert.NoError(b, err)
-				assert.Equal(b, len(wantBlob), n)
-			})
-		}
-		wg.Wait()
+		readAllConcurrently(b, rdrs, bufs, len(wantBlob))
 	}
 }
 
@@ -307,13 +306,14 @@ func BenchmarkMaxCacheSize(b *testing.B) {
 			}
 
 			ctx := context.Background()
+			bufs := newReadBufs(numReaders)
 			b.ReportAllocs()
 
 			for b.Loop() {
 				// Unsealed, so that every reader reads via the cache.
 				stream := streamcache.New(bytes.NewReader(wantBlob), opts...)
 				rdrs := newReaders(ctx, stream, numReaders)
-				readAllConcurrently(b, rdrs, len(wantBlob))
+				readAllConcurrently(b, rdrs, bufs, len(wantBlob))
 			}
 		})
 	}
@@ -337,16 +337,27 @@ func newReaders(ctx context.Context, stream *streamcache.Stream, n int) []*strea
 	return rdrs
 }
 
-// readAllConcurrently reads each of rdrs to EOF in its own goroutine, with
-// a buffer of readBufSize bytes, checking that each gets wantSize bytes, and
-// then closes it. It returns when all of rdrs are done.
-func readAllConcurrently(b *testing.B, rdrs []*streamcache.Reader, wantSize int) {
+// newReadBufs returns n buffers of readBufSize bytes, one for each of n
+// Readers to read into. A benchmark allocates them once, before its timed
+// loop, so that they aren't part of the memory it reports.
+func newReadBufs(n int) [][]byte {
+	bufs := make([][]byte, n)
+	for i := range bufs {
+		bufs[i] = make([]byte, readBufSize)
+	}
+	return bufs
+}
+
+// readAllConcurrently reads each of rdrs to EOF in its own goroutine,
+// checking that each gets wantSize bytes, and then closes it. The Reader
+// rdrs[i] reads into bufs[i]. It returns when all of rdrs are done.
+func readAllConcurrently(b *testing.B, rdrs []*streamcache.Reader, bufs [][]byte, wantSize int) {
 	b.Helper()
 	wg := &sync.WaitGroup{}
-	for _, r := range rdrs {
+	for i, r := range rdrs {
 		wg.Go(func() {
 			defer func() { assert.NoError(b, r.Close()) }()
-			n, err := readInChunks(r, readBufSize)
+			n, err := readInto(r, bufs[i])
 			assert.NoError(b, err)
 			assert.Equal(b, wantSize, n)
 		})
@@ -354,10 +365,9 @@ func readAllConcurrently(b *testing.B, rdrs []*streamcache.Reader, wantSize int)
 	wg.Wait()
 }
 
-// readInChunks reads r to EOF using a buffer of bufSize bytes, and returns
-// the number of bytes read.
-func readInChunks(r io.Reader, bufSize int) (int, error) {
-	buf := make([]byte, bufSize)
+// readInto reads r to EOF, a buffer-full at a time, into buf, and returns
+// the number of bytes read. It allocates nothing.
+func readInto(r io.Reader, buf []byte) (int, error) {
 	var total int
 	for {
 		n, err := r.Read(buf)
