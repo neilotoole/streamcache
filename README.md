@@ -175,6 +175,15 @@ Those numbers come from shared runners, so read them as a trend, not as
 absolute performance. Pull requests are benchmarked base against head on a
 single runner, with the difference reported by `benchstat`.
 
+One benchmark needs particular care. `BenchmarkNewReaderClose/open-1000`
+spends its time in a short loop, searching the `Stream`'s list of readers,
+and on some CPUs the speed of that loop depends on where the compiler
+happens to place it in memory. On an AMD EPYC 9V74, the same code measured
+about 360 ns or about 625 ns depending only on that. An unrelated change to
+the package can move the loop, so a large difference in this one benchmark,
+in either direction, isn't by itself evidence that anything got slower or
+faster.
+
 ## Related work
 
 - [`djherbis/fscache`](https://github.com/djherbis/fscache)
