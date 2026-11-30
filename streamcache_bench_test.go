@@ -21,6 +21,21 @@ import (
 // The benchmarks are sized to run in CI, where their results are tracked
 // over time by benchmark name. Keep the suite's time and memory modest, and
 // bear in mind that adding, removing or renaming a case starts a new series.
+//
+// The benchmarks with more than one Reader read with a fixed-size buffer
+// (see readInChunks), not with io.ReadAll. io.ReadAll's own buffers would be
+// most of the memory that those benchmarks report, hiding the Stream's; and
+// how much it allocates can depend on timing. It allocates its next buffer
+// as soon as the current one is nearly full, so when the data happens to end
+// there, as it does at size786KB, it allocates a large buffer that it then
+// has no use for, unless the Read that returns the last bytes also returns
+// io.EOF. A Reader gets io.EOF with its last bytes only if the Stream already
+// knows that the source has ended, which depends on how far that Reader is
+// behind the others. See https://github.com/neilotoole/streamcache/issues/28.
+
+// readBufSize is the size of the buffer that the benchmarks with more than
+// one Reader read with. It is the size that io.Copy uses.
+const readBufSize = 32 * 1024
 
 // BenchmarkDevelop is used during development as a standard benchmark
 // for A/B testing.
@@ -32,7 +47,6 @@ import (
 // The above is a useful way to compare the performance of different
 // implementations.
 func BenchmarkDevelop(b *testing.B) {
-	const testBlobContents = false
 	const numReaders = 1389
 
 	initBlobs()
@@ -43,26 +57,9 @@ func BenchmarkDevelop(b *testing.B) {
 
 	for b.Loop() {
 		stream := streamcache.New(bytes.NewReader(wantBlob))
-		rdrs := make([]*streamcache.Reader, numReaders)
-		for j := range rdrs {
-			rdrs[j] = stream.NewReader(ctx)
-		}
-
+		rdrs := newReaders(ctx, stream, numReaders)
 		stream.Seal()
-
-		wg := &sync.WaitGroup{}
-		for _, r := range rdrs {
-			wg.Go(func() {
-				defer func() { assert.NoError(b, r.Close()) }()
-				p, err := io.ReadAll(r)
-				assert.NoError(b, err)
-				assert.Equal(b, len(wantBlob), len(p))
-				if testBlobContents {
-					assert.Equal(b, wantBlob, p)
-				}
-			})
-		}
-		wg.Wait()
+		readAllConcurrently(b, rdrs, len(wantBlob))
 		requireTake(b, stream.Done())
 	}
 }
@@ -91,9 +88,9 @@ func BenchmarkReaders_RunParallel(b *testing.B) {
 								stream.Seal()
 							}
 
-							p, err := io.ReadAll(rdr)
+							n, err := readInChunks(rdr, readBufSize)
 							assert.NoError(b, err)
-							assert.Equal(b, len(wantBlob), len(p))
+							assert.Equal(b, len(wantBlob), n)
 							assert.NoError(b, rdr.Close())
 						}
 					})
@@ -190,17 +187,43 @@ func BenchmarkVsStdlib(b *testing.B) {
 // readers catch up from the cache or queue for the lock. The other
 // benchmarks' bytes.Reader sources never block. It measures end-to-end
 // throughput under that contention, not lock fairness: the producer sends
-// each chunk as soon as it can, and io.ReadAll's buffer growth accounts for
-// most of the allocations.
+// each chunk as soon as it can, so handing the src lock from one reader to
+// the next is a large part of the work.
+//
+// The readers' context can't be canceled, so a reader that queues for the
+// src lock waits with a plain Lock. See BenchmarkSlowSource_CancelableContext
+// for the other way of waiting.
 func BenchmarkSlowSource(b *testing.B) {
+	benchmarkSlowSource(b, false)
+}
+
+// BenchmarkSlowSource_CancelableContext is BenchmarkSlowSource with readers
+// whose context can be canceled, as the contexts that callers pass usually
+// can. A reader that queues for the src lock then waits in a way that
+// cancellation can end, which costs more than waiting with a plain Lock.
+// Compare the two benchmarks to see that cost.
+func BenchmarkSlowSource_CancelableContext(b *testing.B) {
+	benchmarkSlowSource(b, true)
+}
+
+// benchmarkSlowSource is the body of the BenchmarkSlowSource benchmarks. If
+// cancelable is true, the readers' context is one that can be canceled.
+func benchmarkSlowSource(b *testing.B, cancelable bool) {
+	b.Helper()
 	const chunkSize = 4096
 
 	initBlobs()
 	wantBlob := blobs[size786KB]
 
+	ctx := context.Background()
+	if cancelable {
+		var cancel context.CancelFunc
+		ctx, cancel = context.WithCancel(ctx)
+		defer cancel()
+	}
+
 	for _, numReaders := range []int{2, 16, 128} {
 		b.Run("rdrs-"+strconv.Itoa(numReaders), func(b *testing.B) {
-			ctx := context.Background()
 			b.ReportAllocs()
 
 			for b.Loop() {
@@ -314,18 +337,18 @@ func newReaders(ctx context.Context, stream *streamcache.Stream, n int) []*strea
 	return rdrs
 }
 
-// readAllConcurrently reads each of rdrs to EOF in its own goroutine,
-// checking that each gets wantSize bytes, and then closes it. It returns
-// when all of rdrs are done.
+// readAllConcurrently reads each of rdrs to EOF in its own goroutine, with
+// a buffer of readBufSize bytes, checking that each gets wantSize bytes, and
+// then closes it. It returns when all of rdrs are done.
 func readAllConcurrently(b *testing.B, rdrs []*streamcache.Reader, wantSize int) {
 	b.Helper()
 	wg := &sync.WaitGroup{}
 	for _, r := range rdrs {
 		wg.Go(func() {
 			defer func() { assert.NoError(b, r.Close()) }()
-			p, err := io.ReadAll(r)
+			n, err := readInChunks(r, readBufSize)
 			assert.NoError(b, err)
-			assert.Equal(b, wantSize, len(p))
+			assert.Equal(b, wantSize, n)
 		})
 	}
 	wg.Wait()

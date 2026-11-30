@@ -158,6 +158,15 @@ over an unbuffered channel, so a read that needs the next chunk waits for it.
 Readers contend for the source lock and catch up from the cache while another
 reader waits on the source. It measures end-to-end throughput under that
 contention, not the fairness of the lock.
+`BenchmarkSlowSource_CancelableContext` is the same benchmark with readers
+whose context can be canceled. A reader waiting its turn for the source then
+waits in a way that cancellation can end, which costs more, and comparing
+the two shows by how much.
+
+The benchmarks with more than one reader read with a fixed 32 KB buffer, not
+with `io.ReadAll`. `io.ReadAll`'s own buffers would be most of the memory
+they report, and how much it allocates can vary from run to run with the
+timing of the readers.
 
 CI runs the benchmarks on every push to `master` and charts them at
 [neilotoole.github.io/streamcache/dev/bench](https://neilotoole.github.io/streamcache/dev/bench/).
