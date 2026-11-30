@@ -159,15 +159,28 @@ Readers contend for the source lock and catch up from the cache while another
 reader waits on the source. It measures end-to-end throughput under that
 contention, not the fairness of the lock.
 `BenchmarkSlowSource_CancelableContext` is the same benchmark with readers
-whose context can be canceled. A reader waiting its turn for the source then
-waits in a way that cancellation can end, which costs more, and comparing
-the two shows by how much.
+whose context can be canceled. Comparing the two shows what a cancelable
+context costs from end to end. That cost has two parts, which the comparison
+doesn't separate: a reader waiting its turn for the source waits in a way
+that cancellation can end, and every `Read` first checks the context.
 
-The benchmarks with more than one reader read into 32 KB buffers that are
+The benchmarks with more than one reader read into buffers that are
 allocated once, before the timed loop, so the memory they report is the
-`Stream`'s and not that of the code reading from it. They don't use
+`Stream`'s and not that of the code reading from it. The buffers are 32 KB,
+except in `BenchmarkMixedReadSizes`, where half are 64 bytes. They don't use
 `io.ReadAll`: its own buffers would be most of the memory reported, and how
 much it allocates can vary from run to run with the timing of the readers.
+
+`BenchmarkReaders_RunParallel` shares one `Stream` among all its iterations,
+and fills its cache before the timed loop. So each iteration is a new reader
+reading a full cache, and none reads the source.
+
+The results charted before
+[#31](https://github.com/neilotoole/streamcache/pull/31) came from
+benchmarks that did read with `io.ReadAll`. The benchmark names didn't
+change, so the charts of those benchmarks show a step down at that commit,
+in time and in memory. The step is the change to the benchmarks, not to the
+library.
 
 CI runs the benchmarks on every push to `master` and charts them at
 [neilotoole.github.io/streamcache/dev/bench](https://neilotoole.github.io/streamcache/dev/bench/).

@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"math"
+	"runtime"
 	"strconv"
 	"sync"
 	"sync/atomic"
@@ -25,7 +26,8 @@ import (
 // The benchmarks with more than one Reader read into fixed-size buffers that
 // they allocate once, before the timed loop (see newReadBufs and readInto),
 // so that the memory they report is the Stream's, and not the memory of the
-// code that reads from it. They don't use io.ReadAll: its own buffers would
+// code that reads from it. For the same reason, they check what they read
+// with checkSize, which allocates nothing. They don't use io.ReadAll: its own buffers would
 // be most of the memory that those benchmarks report, hiding the Stream's; and
 // how much it allocates can depend on timing. It allocates its next buffer
 // as soon as the current one is nearly full, so when the data happens to end
@@ -67,9 +69,17 @@ func BenchmarkDevelop(b *testing.B) {
 	}
 }
 
+// BenchmarkReaders_RunParallel has Readers read a Stream whose cache is
+// already full, each Reader reading all of it and then closing. One Stream
+// serves every iteration, so the benchmark fills its cache before the timer
+// starts. Otherwise the one fill, and the buffers that the workers read into,
+// would be divided among however many iterations the run happens to make, and
+// the memory reported would change with that number. Each iteration is thus a
+// new Reader reading from the cache, and no iteration reads the source.
+//
+// See also BenchmarkReaders_Goroutines, where each iteration has its own
+// Stream, and so includes filling the cache.
 func BenchmarkReaders_RunParallel(b *testing.B) {
-	// I'm not sure if this benchmark setup is correct.
-	// See also BenchmarkReaders_Goroutines.
 	initBlobs()
 
 	for _, blobSize := range []int{size786KB} {
@@ -78,14 +88,27 @@ func BenchmarkReaders_RunParallel(b *testing.B) {
 		b.Run("blob-"+humanSize(blobSize), func(b *testing.B) {
 			for _, sealed := range []bool{true, false} {
 				b.Run(cond(sealed, "sealed", "unsealed"), func(b *testing.B) {
+					ctx := context.Background()
 					stream := streamcache.New(bytes.NewReader(wantBlob))
+
+					// RunParallel starts GOMAXPROCS workers. Each takes
+					// one of these buffers.
+					bufs := newReadBufs(runtime.GOMAXPROCS(0))
+					workerCount := &atomic.Int64{}
+
+					// Fill the cache.
+					warmRdr := stream.NewReader(ctx)
+					n, err := readInto(warmRdr, bufs[0])
+					require.NoError(b, err)
+					require.Equal(b, len(wantBlob), n)
+					require.NoError(b, warmRdr.Close())
+
 					rdrCount := &atomic.Int64{}
 					b.ReportAllocs()
 					b.ResetTimer()
 
 					b.RunParallel(func(pb *testing.PB) {
-						ctx := context.Background()
-						buf := make([]byte, readBufSize)
+						buf := bufs[workerCount.Add(1)-1]
 						for pb.Next() {
 							rdr := stream.NewReader(ctx)
 							if sealed && rdrCount.Add(1) == int64(b.N) {
@@ -94,7 +117,7 @@ func BenchmarkReaders_RunParallel(b *testing.B) {
 
 							n, err := readInto(rdr, buf)
 							assert.NoError(b, err)
-							assert.Equal(b, len(wantBlob), n)
+							checkSize(b, len(wantBlob), n)
 							assert.NoError(b, rdr.Close())
 						}
 					})
@@ -204,9 +227,12 @@ func BenchmarkSlowSource(b *testing.B) {
 
 // BenchmarkSlowSource_CancelableContext is BenchmarkSlowSource with readers
 // whose context can be canceled, as the contexts that callers pass usually
-// can. A reader that queues for the src lock then waits in a way that
-// cancellation can end, which costs more than waiting with a plain Lock.
-// Compare the two benchmarks to see that cost.
+// can. Compare the two benchmarks to see what a cancelable context costs
+// from end to end. That cost has two parts, which the comparison doesn't
+// separate: a reader that queues for the src lock waits in a way that
+// cancellation can end, which costs more than waiting with a plain Lock;
+// and every Read first checks whether the context is done, which costs a
+// little more for a context that can be.
 func BenchmarkSlowSource_CancelableContext(b *testing.B) {
 	benchmarkSlowSource(b, true)
 }
@@ -359,10 +385,20 @@ func readAllConcurrently(b *testing.B, rdrs []*streamcache.Reader, bufs [][]byte
 			defer func() { assert.NoError(b, r.Close()) }()
 			n, err := readInto(r, bufs[i])
 			assert.NoError(b, err)
-			assert.Equal(b, wantSize, n)
+			checkSize(b, wantSize, n)
 		})
 	}
 	wg.Wait()
+}
+
+// checkSize reports an error if got isn't want. The benchmarks use it in
+// their timed loops in place of assert.Equal, which allocates for each of
+// its two arguments on every call, and so would add to the memory reported.
+func checkSize(b *testing.B, want, got int) {
+	b.Helper()
+	if got != want {
+		b.Errorf("read %d bytes, want %d", got, want)
+	}
 }
 
 // readInto reads r to EOF, a buffer-full at a time, into buf, and returns
