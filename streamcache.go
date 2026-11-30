@@ -104,13 +104,13 @@ type Stream struct {
 	// big problem if that greedy reader blocks on reading from src.
 	//
 	// readMain first tries srcMu.TryLock, and only falls back to a blocking
-	// wait for the lock (see lockSrc) when that fails. fifomu's TryLock fails while other callers are waiting
-	// for the lock, so this fast path doesn't jump the queue. Since fifomu
-	// v0.3.0, a caller's place in line is also fixed as soon as it calls
-	// Lock, rather than when it joins the wait queue, which closes a brief
-	// window in which another caller could get ahead of it. Most likely our
-	// use of locks could be improved to avoid relying on FIFO order at all,
-	// but that's where we're at today.
+	// wait for the lock (see lockSrc) when that fails. fifomu's TryLock
+	// fails while other callers are waiting for the lock, so this fast path
+	// doesn't jump the queue. Since fifomu v0.3.0, a caller's place in line
+	// is also fixed as soon as it calls Lock, rather than when it joins the
+	// wait queue, which closes a brief window in which another caller could
+	// get ahead of it. Most likely our use of locks could be improved to
+	// avoid relying on FIFO order at all, but that's where we're at today.
 	srcMu fifomu.Mutex
 
 	// size is the count of bytes read from src.
