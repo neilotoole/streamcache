@@ -886,10 +886,15 @@ func (r *Reader) Read(p []byte) (n int, err error) {
 // The Stream doesn't hold its own lock while the source's Close method runs.
 // So Stream.Size, Stream.Err and Stream.Sealed don't wait for the source's
 // Close, however long it takes, and the source's Close may itself call them.
-// There are two things the source's Close must not do. It must not wait for
-// the channel returned by Stream.Done, which isn't closed until the source's
-// Close has returned. And it must not call Close on the Reader that is being
-// closed: that call would wait forever for the Close that is calling it.
+// The source's Close can still block itself, though. In particular:
+//
+//   - It must not wait for the channel returned by Stream.Done, which isn't
+//     closed until the source's Close has returned.
+//   - It must not call Close on the Reader that is being closed: that call
+//     would wait forever for the Close that is calling it.
+//   - Stream.Total waits there as it does anywhere, until the Stream reaches
+//     a terminal state. If the source wasn't read to its end, that never
+//     happens, so Total returns only when its own context is canceled.
 //
 // The Close operation proceeds even if the non-nil context provided to
 // Stream.NewReader is cancelled. That is to say, Reader.Close ignores context.
