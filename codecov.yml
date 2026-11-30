@@ -8,14 +8,14 @@
 ignore:
   - "examples/**"
 
-# Four branches in Stream.readMain only run when goroutines interleave in a
+# Three branches in Stream.readMain only run when goroutines interleave in a
 # particular way, so whether a given CI run covers them is down to timing
-# (see the comment on readMain). Together they are 9 of the package's 149
-# statements, 6%. The threshold lets coverage vary by that much without
-# counting as a drop.
+# (see the comment on readMain). Together they are 7 of the package's 172
+# statements, a little over 4%. The threshold lets coverage vary by that much
+# without counting as a drop.
 coverage:
   status:
     project:
       default:
         target: auto
-        threshold: 6%
+        threshold: 5%

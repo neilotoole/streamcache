@@ -33,8 +33,8 @@
 *.iml
 .idea
 
-# Local superpowers specs/plans (not committed)
-docs/superpowers/
+# Local design docs, specs and plans (not committed)
+/docs/
 
 # macOS
 .DS_Store
